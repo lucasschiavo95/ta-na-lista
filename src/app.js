@@ -6,7 +6,7 @@ import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from 
 import { DA_LOJA, pago } from './db.js';
 import { createFila } from './fila.js';
 import { centavos, codigoPara, lerListas, lerTabela, lerTexto, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
-import { isWebhookAuthentic } from './payments.js';
+import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
 const HORA = 3_600_000;
@@ -142,7 +142,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   }
 
   /* ----- Pagamento ----- */
-  async function conferirPix(pg) {
+  async function conferirPagamento(pg) {
     if (!pg || !payments || Date.now() - (ultimaConsulta.get(pg.id) ?? 0) < 3000) return false;
     ultimaConsulta.set(pg.id, Date.now());
     const status = await payments.status(pg.id);
@@ -154,16 +154,16 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     if (status !== 'PENDING') db.setPaymentStatus(pg.id, status);
     return false;
   }
-  const tentarPix = (pg) => conferirPix(pg).catch((err) => log.error(`Consulta do Pix falhou: ${err.message}`));
+  const tentarConferir = (pg) => conferirPagamento(pg).catch((err) => log.error(`Consulta do pagamento falhou: ${err.message}`));
   const podePagar = () => Boolean(payments) && Date.now() < config.seasonEnd;
-  async function garantirPix(lojaId) {
+  async function garantirCobranca(lojaId) {
     const aberto = db.pendingPayment(lojaId);
     if (aberto && aberto.expires_at > Date.now() + 300_000) return;
-    // Um Pix antigo pode ter sido pago agora há pouco: confere antes de cobrar outra vez.
-    if (aberto && await conferirPix(aberto)) return;
-    const pix = await payments.createPix({ amount: config.priceCents, externalId: `${lojaId}-${db.paymentCount(lojaId) + 1}`, description: 'Ta na Lista, temporada' });
-    if (!Number.isFinite(pix.expiresAt)) pix.expiresAt = Date.now() + HORA;
-    db.addPayment(lojaId, pix);
+    // Uma cobrança antiga pode ter sido paga agora há pouco: confere antes de cobrar outra vez.
+    if (aberto && await conferirPagamento(aberto)) return;
+    const nova = await payments.cobrar({ amount: config.priceCents, externalId: `${lojaId}-${db.paymentCount(lojaId) + 1}`, description: 'Tá na Lista, pacote da temporada' });
+    if (!Number.isFinite(nova.expiresAt)) nova.expiresAt = Date.now() + HORA;
+    db.addPayment(lojaId, nova);
   }
 
   /* ----- Pedido ----- */
@@ -332,7 +332,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Papelaria */
-    ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarPix(db.pendingPayment(id)); return page(views.painel({ config, loja: db.loja(id), pedidos: db.pedidos(id) })); }],
+    ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); return page(views.painel({ config, loja: db.loja(id), pedidos: db.pedidos(id) })); }],
     ['GET', /^\/painel\/novidades$/, (req) => { const pedidos = db.pedidos(exigirLoja(req).id); return json({ atual: views.assinatura(pedidos), orcar: pedidos.filter((p) => p.etapa === 'orcar').length }); }],
     ['GET', /^\/painel\/p\/([\w-]+)$/, (req, id) => {
       const { loja, p } = meuPedido(req, id);
@@ -433,15 +433,30 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Plano */
-    ['GET', /^\/plano$/, async (req) => { const { id } = exigirLoja(req); await tentarPix(db.pendingPayment(id)); return page(views.plano({ config, loja: db.loja(id), payment: db.pendingPayment(id), podePagar: podePagar() })); }],
-    ['GET', /^\/plano\/status$/, async (req) => { const { id } = exigirLoja(req); await tentarPix(db.pendingPayment(id)); return json({ etapa: db.pendingPayment(id) ? 'PENDING' : 'FIM' }); }],
-    ['POST', /^\/plano\/pix$/, async (req) => {
-      const loja = exigirLoja(req); limite(`pix:${loja.id}`, 10);
-      try { if (podePagar() && !pago(loja)) await garantirPix(loja.id); } catch (err) {
-        log.error(`Criação do Pix falhou: ${err.message}`);
-        return page(views.plano({ config, loja, podePagar: podePagar(), erro: 'Não conseguimos criar o Pix agora. Tente de novo em alguns minutos.' }), 502);
+    ['GET', /^\/plano$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); const payment = db.pendingPayment(id); return page(views.plano({ config, loja: db.loja(id), payment, link: payment && `${base(req)}/pagar/${payment.id}`, podePagar: podePagar() })); }],
+    ['GET', /^\/plano\/status$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); return json({ etapa: db.pendingPayment(id) ? 'PENDING' : 'FIM' }); }],
+    ['POST', /^\/plano\/pagar$/, async (req) => {
+      const loja = exigirLoja(req); limite(`pagar:${loja.id}`, 10);
+      try { if (podePagar() && !pago(loja)) await garantirCobranca(loja.id); } catch (err) {
+        log.error(`Criação da cobrança falhou: ${err.message}`);
+        return page(views.plano({ config, loja, podePagar: podePagar(), erro: 'Não conseguimos abrir o pagamento agora. Tente de novo em alguns minutos.' }), 502);
       }
       return ir('/plano');
+    }],
+    // Endereço curto, para o QR Code caber bem na tela e a pessoa pagar no próprio celular.
+    ['GET', /^\/pagar\/(cs_\w+)$/, (_, id) => {
+      const pg = existe(db.payment(id));
+      if (pg.status !== 'PENDING' || pg.expires_at < Date.now()) return page(views.recado({ config, titulo: pg.status === 'PAID' ? 'Já está pago' : 'Este link venceu', texto: pg.status === 'PAID' ? 'O plano da papelaria está ativo.' : 'Abra o Plano na sua conta e gere outro.' }));
+      return ir(pg.br_code);
+    }],
+    ['GET', /^\/pago$/, () => page(views.recado({ config, titulo: 'Obrigado', texto: 'O plano fica ativo assim que a Stripe confirmar o pagamento, em geral em segundos. Pode fechar esta página.' }))],
+    ['POST', /^\/webhooks\/stripe$/, async (req) => {
+      const raw = (await corpo(req, 500_000)).toString('utf8');
+      if (!isStripeAuthentic({ raw, headers: req.headers, secret: config.stripeWebhookSecret })) return { status: 401, type: 'text/plain', body: 'nao autorizado' };
+      let evento; try { evento = JSON.parse(raw); } catch { return { status: 400, type: 'text/plain', body: 'json invalido' }; }
+      const pg = evento?.type === 'checkout.session.completed' && db.payment(String(evento.data?.object?.id ?? ''));
+      if (pg && pg.status !== 'PAID') { ultimaConsulta.delete(pg.id); await conferirPagamento(pg); }
+      return json({ ok: true });
     }],
     ['POST', /^\/webhooks\/abacatepay$/, async (req, _, __, url) => {
       const raw = (await corpo(req, 200_000)).toString('utf8');
@@ -449,7 +464,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       let evento; try { evento = JSON.parse(raw); } catch { return { status: 400, type: 'text/plain', body: 'json invalido' }; }
       // O aviso só dispara a consulta: quem confirma o pagamento é a API.
       const pg = evento?.event === 'transparent.completed' && db.payment(String(evento.data?.transparent?.id ?? ''));
-      if (pg && pg.status !== 'PAID') { ultimaConsulta.delete(pg.id); await conferirPix(pg); }
+      if (pg && pg.status !== 'PAID') { ultimaConsulta.delete(pg.id); await conferirPagamento(pg); }
       return json({ ok: true });
     }],
 

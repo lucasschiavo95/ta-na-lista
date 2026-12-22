@@ -6,6 +6,7 @@ export function loadConfig(env = process.env) {
   };
   if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.length < 16) throw new Error('ADMIN_PASSWORD precisa ter pelo menos 16 caracteres');
   if (env.PUBLIC_URL && !/^https?:\/\/[^/]+\/*$/.test(env.PUBLIC_URL)) throw new Error('PUBLIC_URL precisa ser só o endereço, como https://tanalista.com.br');
+  if (env.STRIPE_SECRET_KEY && !env.PUBLIC_URL) throw new Error('Com STRIPE_SECRET_KEY, preencha também PUBLIC_URL');
   const fim = env.SEASON_END || '2027-03-31';
   const seasonEnd = /^\d{4}-\d\d-\d\d$/.test(fim) ? Date.parse(`${fim}T23:59:59-03:00`) : NaN;
   if (Number.isNaN(seasonEnd)) throw new Error('SEASON_END precisa ser uma data, como 2027-03-31');
@@ -21,6 +22,8 @@ export function loadConfig(env = process.env) {
     contactEmail: env.CONTACT_EMAIL ?? '',
     sellerName: env.SELLER_NAME ?? '',
     adminPassword: env.ADMIN_PASSWORD ?? '',
+    stripeKey: env.STRIPE_SECRET_KEY ?? '',
+    stripeWebhookSecret: env.STRIPE_WEBHOOK_SECRET ?? '',
     abacatePayKey: env.ABACATEPAY_API_KEY ?? '',
     webhookSecret: env.ABACATEPAY_WEBHOOK_SECRET ?? '',
     anthropicKey: env.ANTHROPIC_API_KEY ?? '',

@@ -86,7 +86,7 @@ test('teste grátis: três envios, corrigir não gasta outro, e o preço digitad
   assert.equal(a.db.pedido(ids[3]).etapa, 'orcar'); assert.equal(a.db.pedido(ids[3]).itens[0].eco, 1200);
   assert.match(await ana.texto(`/painel/p/${ids[3]}`), /ativar o plano/);
 
-  await ana.post('/plano/pix'); await ana.post('/plano/pix');
+  await ana.post('/plano/pagar'); await ana.post('/plano/pagar');
   assert.equal(a.pix.criados, 1, 'não cobra duas vezes');
   assert.match(await ana.texto('/plano'), /Pague R\$\s490,00 com Pix/);
   assert.equal((await a.webhook('pix_1', 'errado')).status, 401);
@@ -94,7 +94,7 @@ test('teste grátis: três envios, corrigir não gasta outro, e o preço digitad
   a.pix.status = 'PAID';
   await a.webhook(); await a.webhook();
   assert.equal(a.db.receita().n, 1); assert.ok(a.db.loja(ana.id).pago_ate > Date.now());
-  await ana.post('/plano/pix'); assert.equal(a.pix.criados, 1, 'quem já pagou não paga de novo');
+  await ana.post('/plano/pagar'); assert.equal(a.pix.criados, 1, 'quem já pagou não paga de novo');
   assert.equal((await ana.post(`/painel/p/${ids[3]}/enviar`, { eco0: '12' })).headers.get('location'), `/painel/p/${ids[3]}`);
   a.close();
 });

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { createLeitor } from './leitor.js';
-import { createAbacatePay } from './payments.js';
+import { createAbacatePay, createPayments, createStripe } from './payments.js';
 import { createApp } from './app.js';
 
 const config = loadConfig();
@@ -16,12 +16,15 @@ if (process.env.RUN_AS && process.getuid?.() === 0) {
   process.setgroups([gid]); process.setgid(gid); process.setuid(uid);
 }
 const db = openDb(config.dbPath);
-const payments = config.abacatePayKey ? createAbacatePay({ apiKey: config.abacatePayKey }) : null;
+const payments = createPayments({
+  stripe: config.stripeKey ? createStripe({ apiKey: config.stripeKey, retorno: `${config.publicUrl}/pago` }) : null,
+  abacate: config.abacatePayKey ? createAbacatePay({ apiKey: config.abacatePayKey }) : null,
+});
 const leitor = config.anthropicKey ? createLeitor({ apiKey: config.anthropicKey, model: config.aiModel }) : null;
 const { server } = createApp({ config, db, leitor, payments });
 
 if (!leitor) console.warn('ANTHROPIC_API_KEY ausente: as famílias só conseguem digitar a lista.');
-if (!payments) console.warn('ABACATEPAY_API_KEY ausente: ninguém consegue pagar.');
+if (!payments) console.warn('STRIPE_SECRET_KEY e ABACATEPAY_API_KEY ausentes: ninguém consegue pagar.');
 if (!config.adminPassword) console.warn('ADMIN_PASSWORD ausente: o painel /admin está desligado, e você não poderá redefinir senhas.');
 if (!config.publicUrl) console.warn('PUBLIC_URL ausente: preencha ao publicar, para os links e o cookie de login ficarem corretos.');
 if (!config.contactEmail) console.warn('CONTACT_EMAIL ausente: as papelarias não terão como falar com você.');

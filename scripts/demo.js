@@ -41,7 +41,7 @@ semear('Renata', '1 mochila\n1 agenda\n6 lápis preto', { etapa: 'separar', envi
 
 const criados = new Map();
 const payments = {
-  async createPix({ amount }) { const pix = `demo_${criados.size + 1}`; criados.set(pix, Date.now()); return { id: pix, amount, brCode: 'CODIGO-PIX-DE-DEMONSTRACAO-NAO-PAGUE', qrImage: '', expiresAt: Date.now() + 3_600_000 }; },
+  async cobrar({ amount }) { const pix = `demo_${criados.size + 1}`; criados.set(pix, Date.now()); return { id: pix, amount, brCode: 'CODIGO-PIX-DE-DEMONSTRACAO-NAO-PAGUE', qrImage: '', expiresAt: Date.now() + 3_600_000 }; },
   status: async (pix) => (Date.now() - criados.get(pix) > SEGUNDOS * 1000 ? 'PAID' : 'PENDING'),
 };
 const leitor = async () => { await new Promise((ok) => { setTimeout(ok, 2500); }); return { itens: lerTexto(LISTA), uso: { entrada: 0, saida: 0 } }; };

@@ -38,7 +38,7 @@ O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito p
 
 1. Em `/admin`, abra "Montar uma papelaria nova" e crie a conta com os dados dela.
 2. Toque em "Montar a loja". Você entra na conta dela por um dia.
-3. Em **Plano**, gere o Pix para ela pagar na hora.
+3. Em **Plano**, gere a cobrança para ela pagar na hora.
 4. Em **Listas**, cole as listas. Várias de uma vez, neste formato:
 
 ```text
@@ -61,7 +61,7 @@ A papelaria decide se liga a **resposta na hora**. Ela só vale para listas de e
 - `/admin` mostra papelarias, pagamentos, pedidos e gasto de leitura.
 - Se alguém esquecer a senha, crie o link em `/admin` e envie **só para o e-mail da conta**.
 - Os dados ficam em um arquivo só, no volume `/data`. Faça cópias dele.
-- Para devolver um pagamento, use o painel da AbacatePay.
+- Para devolver um pagamento, use o painel da Stripe ou da AbacatePay.
 
 ## Limites
 

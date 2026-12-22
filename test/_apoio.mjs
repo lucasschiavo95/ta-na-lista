@@ -9,7 +9,7 @@ export const ADMIN = { authorization: `Basic ${Buffer.from('admin:senha-bem-comp
 export async function subir({ leitor, payments, env = {} } = {}) {
   const pix = { status: 'PENDING', criados: 0, falha: false };
   const pagar = payments === null ? null : {
-    async createPix({ amount }) { if (pix.falha) throw new Error('fora do ar'); pix.criados++; return { id: `pix_${pix.criados}`, amount, brCode: 'CODIGO', qrImage: '', expiresAt: Date.now() + 3_600_000 }; },
+    async cobrar({ amount }) { if (pix.falha) throw new Error('fora do ar'); pix.criados++; return { id: `${env.STRIPE_SECRET_KEY ? 'cs_test_' : 'pix_'}${pix.criados}`, amount, brCode: env.STRIPE_SECRET_KEY ? 'https://checkout.stripe.com/c/pay/x' : 'CODIGO', qrImage: '', expiresAt: Date.now() + 3_600_000 }; },
     status: async () => pix.status,
   };
   const db = openDb(':memory:');

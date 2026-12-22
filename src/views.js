@@ -1,3 +1,4 @@
+import { renderSVG } from 'uqr';
 import { html } from './html.js';
 import { DAY, ENVIOS_TESTE, GUARDAR_DIAS, RASCUNHO_DIAS, VALIDADE_DIAS, pago } from './db.js';
 import { escreverListas, orcaveis, preco, reais, semPreco, semSimbolo, total } from './logica.js';
@@ -58,7 +59,7 @@ export const inicio = ({ config }) => pagina({
 <li><h3>Nós montamos</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz.</p></li>
 <li><h3>A família escolhe a escola</h3><p>Ela marca o que já tem em casa e pede o orçamento. Se a escola não estiver lá, manda a foto da lista.</p></li>
 <li><h3>Separe o que foi confirmado</h3><p>A família escolhe entre econômico e completo. O pedido vira uma lista para separar.</p></li></ol></section>
-<section class="faixa oferta"><div><h2>${reais(config.priceCents)} pela temporada inteira</h2><p>Um Pix só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p></div><ul>
+<section class="faixa oferta"><div><h2>${reais(config.priceCents)} pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p></div><ul>
 <li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li><li>Cartaz com QR Code para imprimir</li></ul><a class="botao" href="/criar-conta">Criar conta grátis</a></section>
 <section class="faixa perguntas"><h2>Perguntas comuns</h2>
 <details><summary>O que eu preciso passar para vocês?</summary><p>As listas das escolas que mais aparecem na sua loja e os preços dos itens, em planilha, foto da tabela ou do seu jeito.</p></details>
@@ -240,14 +241,15 @@ export const minhaLoja = ({ config, loja, erro, salvo }) => deLoja({
 <form class="folha" method="post" action="/loja/apagar" data-confirmar="Apagar a conta, os preços e todos os pedidos? Não dá para desfazer."><h2>Apagar a conta</h2><p>Remove os preços, os pedidos e as fotos. Os links enviados deixam de funcionar.</p>${campo('senha', 'Sua senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button class="claro">Apagar conta</button></form>`,
 });
 
-export function plano({ config, loja, payment, podePagar, erro }) {
+export function plano({ config, loja, payment, link, podePagar, erro }) {
+  const cartao = payment ? payment.id.startsWith('cs_') : Boolean(config.stripeKey);
   const imagem = payment && /^(?:data:image\/png;base64,)?([A-Za-z0-9+/=]+)$/.exec(payment.qr_image)?.[1];
   return deLoja({
     config, loja, menu: '/plano', atualizar: Boolean(payment), titulo: 'Plano | Tá na Lista',
-    corpo: html`${topo(payment ? `Pague ${reais(payment.amount)} com Pix` : 'Plano da temporada', situacao(loja))}${alerta(erro)}<div class="folha">
-${payment ? html`<div data-aguardar="/plano/status" data-etapa="PENDING">${imagem && html`<img class="qr" src="data:image/png;base64,${imagem}" alt="QR Code do Pix. Se preferir, use o código abaixo." width="240" height="240">`}<p>Copie o código e cole no app do seu banco, em Pix copia e cola.</p>${copiar(payment.br_code, 'Copiar código Pix', 'Código Pix')}<p role="status">Esperando o pagamento. Esta página atualiza sozinha.</p></div>`
+    corpo: html`${topo(payment ? `Pague ${reais(payment.amount)} com ${cartao ? 'cartão' : 'Pix'}` : 'Plano da temporada', situacao(loja))}${alerta(erro)}<div class="folha">
+${payment ? html`<div data-aguardar="/plano/status" data-etapa="PENDING">${cartao ? html`<img class="qr" src="data:image/svg+xml;base64,${Buffer.from(renderSVG(link, { ecc: 'M', border: 2 })).toString('base64')}" alt="QR Code da página de pagamento. Se preferir, use o botão abaixo." width="240" height="240"><p>Aponte a câmera do celular de quem vai pagar ou abra aqui mesmo. O pagamento é na página da Stripe, e nós não vemos o número do cartão.</p><p>${externo(link, 'Abrir a página de pagamento')}</p>${copiar(link, 'Copiar link', 'Link de pagamento')}` : html`${imagem && html`<img class="qr" src="data:image/png;base64,${imagem}" alt="QR Code do Pix. Se preferir, use o código abaixo." width="240" height="240">`}<p>Copie o código e cole no app do seu banco, em Pix copia e cola.</p>${copiar(payment.br_code, 'Copiar código Pix', 'Código Pix')}`}<p role="status">Esperando o pagamento. Esta página atualiza sozinha.</p></div>`
     : html`<p class="preco">${reais(config.priceCents)}</p><p>Um pagamento único, válido até ${dia(config.seasonEnd)}. Inclui o cadastro de até ${n(config.listasDoPacote, 'lista de escola', 'listas de escolas')} e dos seus preços, orçamentos sem limite e ${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}.</p><p class="nota">${n(loja.leituras, 'leitura usada', 'leituras usadas')} de ${pago(loja) ? config.leiturasPlano : config.leiturasTeste}.</p>
-${pago(loja) ? html`<p class="aviso">Está tudo pago. Boas vendas!</p>` : podePagar ? html`<form method="post" action="/plano/pix"><button>Pagar com Pix</button></form>` : html`<p class="aviso">O pagamento não está disponível agora. ${config.contactEmail && `Escreva para ${config.contactEmail}.`}</p>`}`}</div>`,
+${pago(loja) ? html`<p class="aviso">Está tudo pago. Boas vendas!</p>` : podePagar ? html`<form method="post" action="/plano/pagar"><button>Pagar com ${cartao ? 'cartão' : 'Pix'}</button></form>` : html`<p class="aviso">O pagamento não está disponível agora. ${config.contactEmail && `Escreva para ${config.contactEmail}.`}</p>`}`}</div>`,
   });
 }
 
@@ -281,7 +283,7 @@ export const privacidade = (config) => simples({
   config, noindex: false, titulo: 'Privacidade | Tá na Lista',
   corpo: html`<h1>Privacidade</h1><p>Quem cuida dos seus dados é ${dono(config)}. Fale com a gente ${contatoDe(config)}.</p>
 <h2>Se você mandou uma lista</h2><ul><li>Guardamos a foto, os itens, o seu nome e o seu WhatsApp, para a papelaria escolhida montar o orçamento.</li><li>A foto ou o PDF é lido por inteligência artificial da Anthropic, uma empresa dos Estados Unidos, que pode guardar o conteúdo por até 30 dias por segurança.</li><li>Não precisamos do nome da criança. Se ele aparecer na foto, cubra antes de mandar.</li><li>Quem tem o link do pedido consegue ver o pedido. Compartilhe só com quem precisa.</li></ul>
-<h2>Se você é papelaria</h2><p>Guardamos nome, WhatsApp, endereço, e-mail, preços, um resumo da senha que não permite descobri-la e a situação de cada Pix, processado pela AbacatePay. Se você contratou a montagem, entramos na sua conta para cadastrar as listas e os preços. Esse acesso acaba quando você cria a sua senha.</p>
+<h2>Se você é papelaria</h2><p>Guardamos nome, WhatsApp, endereço, e-mail, preços, um resumo da senha que não permite descobri-la e a situação de cada pagamento, processado pela ${config.stripeKey ? 'Stripe. O número do cartão fica só com ela' : 'AbacatePay'}. Se você contratou a montagem, entramos na sua conta para cadastrar as listas e os preços. Esse acesso acaba quando você cria a sua senha.</p>
 <h2>Por quanto tempo</h2><p>Listas que não viraram pedido são apagadas em ${RASCUNHO_DIAS} dias. Pedidos e fotos são apagados em ${GUARDAR_DIAS} dias. Até confirmar, a família pode apagar a lista na própria página. A papelaria pode apagar a conta quando quiser. O registro dos pagamentos continua, sem ligação com a conta.</p>
 <p>Usamos um único cookie, para manter a papelaria na conta. O endereço IP fica só na memória do servidor, por até uma hora, para evitar abuso.</p>
 <h2>Seus direitos</h2><p>Você pode pedir acesso, correção ou exclusão dos seus dados ${contatoDe(config)}.</p>`,
@@ -292,6 +294,6 @@ export const termos = (config) => simples({
 <h2>O que o Tá na Lista faz</h2><p>Lê listas de material escolar e ajuda a papelaria a montar e enviar orçamentos. A leitura automática pode errar: a família e a papelaria precisam conferir.</p>
 <h2>O que cabe à papelaria</h2><ul><li>Conferir itens, preços e estoque, inclusive do que nós cadastramos, e cumprir o orçamento durante a validade.</li><li>Manter os preços em dia se ligar a resposta na hora, porque o orçamento sai sem revisão.</li><li>Usar os dados das famílias só para atender o pedido.</li><li>Receber o pagamento, emitir a nota e cuidar de trocas.</li></ul>
 <h2>Aviso de uso coletivo</h2><p>O aviso sobre itens de uso coletivo é uma orientação geral, baseada na Lei 12.886/2013 e em listas dos Procons. Não é parecer jurídico.</p>
-<h2>Pagamento</h2><p>Um Pix de ${reais(config.priceCents)} vale até ${dia(config.seasonEnd)}, com o cadastro de até ${n(config.listasDoPacote, 'lista de escola', 'listas de escolas')}, feito por nós com o que você enviar, e até ${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Não há renovação automática.</p>
+<h2>Pagamento</h2><p>Um pagamento de ${reais(config.priceCents)} vale até ${dia(config.seasonEnd)}, com o cadastro de até ${n(config.listasDoPacote, 'lista de escola', 'listas de escolas')}, feito por nós com o que você enviar, e até ${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Não há renovação automática.</p>
 <h2>Cancelamento</h2><p>Você pode desistir em até 7 dias após o pagamento e receber o valor de volta. Peça ${contatoDe(config)}.</p>`,
 });

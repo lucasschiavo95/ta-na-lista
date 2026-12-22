@@ -6,10 +6,12 @@ As chaves e senhas vão direto nos sites. Nunca coloque no código nem em conver
 
 ## 1. Peça a conta de pagamento primeiro
 
-É a parte que depende de análise de outra empresa.
+É a parte que depende de análise de outra empresa. Escolha uma:
 
-1. Crie a conta em abacatepay.com e envie os documentos. Ela exige **CNPJ** e aceita MEI. Os termos falam em até 3 dias úteis de análise.
-2. Enquanto isso, siga os passos 2 a 4. O site funciona sem o Pix.
+- **Sem CNPJ: Stripe.** Aceita pessoa física, com CPF e conta bancária no mesmo CPF. Recebe no **cartão**. O Pix costuma ser liberado só depois de uns 60 dias de uso. O dinheiro do cartão cai em cerca de 30 dias.
+- **Com CNPJ ou MEI: AbacatePay.** Recebe no Pix. Os termos falam em até 3 dias úteis de análise.
+
+Enquanto a conta é analisada, siga os passos 2 a 4. O site funciona sem o pagamento.
 
 ## 2. Criar o serviço
 
@@ -25,7 +27,7 @@ Na aba Variables, cole este bloco e troque os textos em maiúsculas:
 ```text
 PORT=3000
 PUBLIC_URL=https://ENDERECO-QUE-O-RAILWAY-GEROU
-SELLER_NAME=SEU NOME, CNPJ 00.000.000/0001-00
+SELLER_NAME=SEU NOME COMPLETO
 CONTACT_EMAIL=SEU-EMAIL-DE-CONTATO
 TRUST_PROXY=x-real-ip
 PRICE_CENTS=49000
@@ -45,15 +47,26 @@ Depois acrescente, uma a uma:
 3. Monte uma papelaria de teste e mande a foto de uma lista real pelo celular. Confira itens e quantidades.
 4. No Railway, reinicie o serviço. A papelaria de teste precisa continuar lá.
 
-## 5. Ligar o Pix, quando a conta for aprovada
+## 5. Ligar o pagamento
 
-1. Na AbacatePay, em produção, crie a chave e salve em `ABACATEPAY_API_KEY`.
+### Com a Stripe
+
+1. No painel da Stripe, em chaves de API, crie uma **chave restrita** só com permissão de escrita em **Checkout Sessions**. Se o painel recusar a cobrança por permissão, o registro do Railway mostra o código do erro. Salve em `STRIPE_SECRET_KEY`.
+2. Em webhooks, crie o destino `https://SEU-ENDERECO/webhooks/stripe` para o evento `checkout.session.completed`. Salve o segredo dele, que começa com `whsec_`, em `STRIPE_WEBHOOK_SECRET`.
+3. Primeiro use as chaves do **modo de teste** e o cartão de teste `4242 4242 4242 4242`. O plano deve ficar ativo sozinho.
+4. Troque pelas chaves de verdade. São outras, inclusive a do webhook.
+
+### Com a AbacatePay
+
+1. Em produção, crie a chave e salve em `ABACATEPAY_API_KEY`.
 2. Crie o webhook `https://SEU-ENDERECO/webhooks/abacatepay` para o evento `transparent.completed`. Salve o segredo dele em `ABACATEPAY_WEBHOOK_SECRET`.
-3. Pague um Pix de verdade em uma conta de teste, veja o plano ficar ativo e devolva pelo painel da AbacatePay. Para gastar pouco, mude `PRICE_CENTS` para `500` só durante o teste.
-4. Volte `PRICE_CENTS` para `49000`.
-5. Conecte a AbacatePay ao ListaMRR. Use a chave só de leitura das métricas, nunca a chave principal.
 
-Esse Pix de teste aparece na sua receita. Faça a devolução e, na dúvida, avise a organização do concurso.
+### Nos dois casos
+
+1. Faça um pagamento de verdade em uma conta de teste, veja o plano ficar ativo e devolva pelo painel. Para gastar pouco, mude `PRICE_CENTS` para `500` só durante o teste, e depois volte para `49000`.
+2. Conecte o meio de pagamento ao ListaMRR com uma chave **só de leitura**, separada da chave do site.
+
+Esse pagamento de teste aparece na sua receita. Na dúvida, avise a organização do concurso.
 
 ## Cópia de segurança
 
