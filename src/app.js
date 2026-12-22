@@ -1,0 +1,514 @@
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { renderSVG } from 'uqr';
+import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
+import { DA_LOJA, pago } from './db.js';
+import { createFila } from './fila.js';
+import { centavos, codigoPara, lerListas, lerTabela, lerTexto, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
+import { isWebhookAuthentic } from './payments.js';
+import * as views from './views.js';
+
+const HORA = 3_600_000;
+const MAX_ARQUIVOS = 4;
+const MAX_ARQUIVO = 5_000_000;
+const MAX_ENVIO = 12_000_000;
+const MAX_ITENS = 150;
+const MAX_LISTAS = 400;
+const ler = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
+const JS = 'text/javascript; charset=utf-8';
+const ASSETS = {
+  '/fontes.css': ['public/fontes.css', 'text/css; charset=utf-8'],
+  '/estilo.css': ['public/estilo.css', 'text/css; charset=utf-8'],
+  '/app.js': ['public/app.js', JS],
+  '/logica.js': ['src/logica.js', JS],
+  '/icone.svg': ['public/icone.svg', 'image/svg+xml'],
+  '/fonts/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
+  '/fonts/kalam.woff2': ['public/fonts/kalam.woff2', 'font/woff2'],
+  '/exemplo/app.js': ['demo/app.js', JS],
+  '/exemplo/logica.js': ['demo/logica.js', JS],
+};
+for (const [url, [path, type]] of Object.entries(ASSETS)) ASSETS[url] = { type, body: ler(path) };
+const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg">');
+const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const SEGURANCA = {
+  'content-security-policy': CSP,
+  'strict-transport-security': 'max-age=31536000',
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  // O link de um pedido é o acesso a ele: não pode vazar para outros sites.
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+};
+
+class HttpError extends Error {
+  constructor(status, titulo, texto) { super(titulo); Object.assign(this, { status, titulo, texto }); }
+}
+const naoAchei = () => new HttpError(404, 'Página não encontrada', 'O link pode estar errado, ou o pedido pode já ter sido apagado.');
+
+export function createLimitador(agora = Date.now) {
+  const vezes = new Map();
+  return {
+    pode(chave, max) {
+      const recentes = (vezes.get(chave) ?? []).filter((t) => t > agora() - HORA);
+      if (recentes.length >= max) return false;
+      recentes.push(agora());
+      vezes.set(chave, recentes);
+      return true;
+    },
+    limpar() { for (const [chave, t] of vezes) if (t.at(-1) <= agora() - HORA) vezes.delete(chave); },
+  };
+}
+
+const umaLinha = (v) => String(v ?? '').replace(/[\s\p{C}]+/gu, ' ').trim();
+const lerNome = (v) => { const s = umaLinha(v); return s.length >= 2 && s.length <= 60 ? s : null; };
+const lerEmail = (v) => { const s = umaLinha(v).toLowerCase(); return s.length <= 120 && /^[^\s@<>"]{1,64}@[^\s@<>"]+\.[^\s@<>"]+$/.test(s) ? s : null; };
+const lerSenha = (v) => (typeof v === 'string' && v.length >= 10 && v.length <= 200 ? v : null);
+/** Só os números, com DDD. */
+export function lerWhatsapp(v) {
+  const s = umaLinha(v); const d = s.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').replace(/^0(?=\d{10,11}$)/, '');
+  return /^[\d\s()+.-]+$/.test(s) && /^[1-9]\d{9,10}$/.test(d) ? d : null;
+}
+const quantidade = (v, antes) => { const q = Number(v); return Number.isInteger(q) && q >= 1 && q <= 999 ? q : antes; };
+
+async function corpo(req, max) {
+  const partes = []; let tamanho = 0;
+  for await (const parte of req) {
+    tamanho += parte.length;
+    if (tamanho > max) throw new HttpError(413, 'Arquivo grande demais', 'Mande menos fotos de cada vez, ou digite a lista.');
+    partes.push(parte);
+  }
+  return Buffer.concat(partes);
+}
+const formulario = async (req) => new URLSearchParams((await corpo(req, 300_000)).toString('utf8'));
+async function envio(req) {
+  const body = await corpo(req, MAX_ENVIO);
+  try {
+    return await new Response(body, { headers: { 'content-type': req.headers['content-type'] ?? '' } }).formData();
+  } catch { throw new HttpError(400, 'Formulário inválido', 'Volte e tente de novo.'); }
+}
+const resumo = (s) => createHash('sha256').update(s).digest();
+
+export function createApp({ config, db, leitor = null, payments = null, log = console }) {
+  const limitador = createLimitador();
+  const fila = createFila();
+  const ultimaConsulta = new Map();
+  const seguro = config.publicUrl.startsWith('https:');
+
+  const ip = (req) => (config.trustProxy && req.headers[config.trustProxy]?.split(',').at(-1).trim()) || req.socket.remoteAddress;
+  const limite = (chave, max) => { if (!limitador.pode(chave, max)) throw new HttpError(429, 'Muitas tentativas', 'Espere uma hora e tente de novo.'); };
+  const existe = (v) => { if (!v) throw naoAchei(); return v; };
+  const page = (body, status = 200, headers) => ({ status, type: 'text/html; charset=utf-8', body, headers });
+  const json = (v) => ({ status: 200, type: 'application/json', body: JSON.stringify(v) });
+  const ir = (location, headers) => ({ status: 303, headers: { location, ...headers }, body: '' });
+  const base = (req) => config.publicUrl || `http://${/^[\w.:-]+$/.test(req.headers.host ?? '') ? req.headers.host : 'localhost'}`;
+
+  /* ----- Sessão ----- */
+  const nomeCookie = seguro ? '__Host-sessao' : 'sessao';
+  const cookie = (v, idade) => ({ 'set-cookie': `${nomeCookie}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${idade}${seguro ? '; Secure' : ''}` });
+  const token = (req) => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${nomeCookie}=`))?.slice(nomeCookie.length + 1);
+  const lojaAtual = (req) => { const t = token(req); return t ? db.lojaDoToken(tokenHash(t), 'sessao') : undefined; };
+  const abrirSessao = (lojaId, dias = 30, para = '/painel') => { const t = newToken(); db.addToken(tokenHash(t), lojaId, 'sessao', dias * 24 * HORA); return ir(para, cookie(t, dias * 86_400)); };
+  const exigirLoja = (req) => { const l = lojaAtual(req); if (!l) throw Object.assign(new HttpError(303, '', ''), { destino: '/entrar' }); return l; };
+  const meuPedido = (req, id) => {
+    const loja = exigirLoja(req); const p = existe(db.pedido(id));
+    if (p.loja_id !== loja.id || !DA_LOJA.includes(p.etapa)) throw naoAchei();
+    return { loja, p };
+  };
+  const exigirAdmin = (req) => {
+    if (!config.adminPassword) throw naoAchei();
+    const [tipo, valor] = (req.headers.authorization ?? '').split(' ');
+    const dado = tipo === 'Basic' ? Buffer.from(valor ?? '', 'base64').toString('utf8') : '';
+    if (timingSafeEqual(resumo(dado), resumo(`admin:${config.adminPassword}`))) return;
+    if (dado) limite(`admin:${ip(req)}`, 20);
+    throw Object.assign(new HttpError(401, 'Acesso restrito', 'Entre com a senha da administração.'), { headers: { 'www-authenticate': 'Basic realm="Ta na Lista"' } });
+  };
+
+  /* ----- Leitura das fotos ----- */
+  const limiteDeLeituras = (loja) => (pago(loja) ? config.leiturasPlano : config.leiturasTeste);
+  const podeFoto = (loja) => Boolean(leitor) && loja.leituras < limiteDeLeituras(loja);
+  function lerNaFila(id, lojaId) {
+    fila.por(async () => {
+      try {
+        const { itens, uso } = await leitor(db.arquivosInteiros(id));
+        db.somarUso(lojaId, uso);
+        db.mudar(id, ['lendo'], (p) => Object.assign(p, itens.length ? { etapa: 'revisando', itens, erro: null } : { etapa: 'erro', erro: 'Não encontramos itens de material nessa foto. Mande outra, com a folha inteira e boa luz.' }));
+      } catch (err) {
+        log.error(`Leitura falhou: ${err.name} ${err.status ?? ''} ${err.mensagem ? err.message : ''}`);
+        db.devolverLeitura(lojaId);
+        db.mudar(id, ['lendo'], (p) => Object.assign(p, { etapa: 'erro', erro: err.mensagem ?? 'A leitura falhou do nosso lado. Tente de novo ou digite a lista.' }));
+      }
+    });
+  }
+
+  /* ----- Pagamento ----- */
+  async function conferirPix(pg) {
+    if (!pg || !payments || Date.now() - (ultimaConsulta.get(pg.id) ?? 0) < 3000) return false;
+    ultimaConsulta.set(pg.id, Date.now());
+    const status = await payments.status(pg.id);
+    if (status === 'PAID') {
+      ultimaConsulta.delete(pg.id);
+      if (db.markPaid(pg.id, config.seasonEnd)) log.info('Venda confirmada');
+      return true;
+    }
+    if (status !== 'PENDING') db.setPaymentStatus(pg.id, status);
+    return false;
+  }
+  const tentarPix = (pg) => conferirPix(pg).catch((err) => log.error(`Consulta do Pix falhou: ${err.message}`));
+  const podePagar = () => Boolean(payments) && Date.now() < config.seasonEnd;
+  async function garantirPix(lojaId) {
+    const aberto = db.pendingPayment(lojaId);
+    if (aberto && aberto.expires_at > Date.now() + 300_000) return;
+    // Um Pix antigo pode ter sido pago agora há pouco: confere antes de cobrar outra vez.
+    if (aberto && await conferirPix(aberto)) return;
+    const pix = await payments.createPix({ amount: config.priceCents, externalId: `${lojaId}-${db.paymentCount(lojaId) + 1}`, description: 'Ta na Lista, temporada' });
+    if (!Number.isFinite(pix.expiresAt)) pix.expiresAt = Date.now() + HORA;
+    db.addPayment(lojaId, pix);
+  }
+
+  /* ----- Pedido ----- */
+  const telaFamilia = (req, p, extra = {}, status = 200) => page(views.pedidoDaFamilia({ config, p, loja: db.loja(p.loja_id), link: `${base(req)}/p/${p.id}`, ...extra }), status);
+  function telaLoja(req, loja, p, erro, status = 200) {
+    const precos = db.precos(loja.id);
+    return page(views.pedidoDaLoja({ config, loja, p, precos, arquivos: db.arquivos(p.id), link: `${base(req)}/p/${p.id}`, erro }), status);
+  }
+  /** Aplica ao pedido o que a papelaria digitou. */
+  function aplicarPrecos(p, form, precos) {
+    p.itens.forEach((i, x) => {
+      if (i.tenho || !form.has(`eco${x}`)) return;
+      const [eco, comp] = [centavos(form.get(`eco${x}`)), centavos(form.get(`comp${x}`))];
+      const mexeuNoPreco = eco !== i.eco || comp !== i.comp;
+      const nome = umaLinha(form.get(`nome${x}`)).slice(0, 120);
+      i.qtd = quantidade(form.get(`qtd${x}`), i.qtd);
+      i.falta = form.has(`falta${x}`);
+      Object.assign(i, { eco, comp });
+      if (nome && nome !== i.nome) {
+        i.codigo = codigoPara(nome, precos);
+        i.nome = precos[i.codigo]?.nome ?? nomeDoCodigo(i.codigo, nome);
+        // Trocou o produto e não digitou outro preço: vale o preço do produto novo.
+        if (!mexeuNoPreco) Object.assign(i, { eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null });
+      }
+    });
+  }
+  const lembrarPrecos = (lojaId, p) => db.guardarPrecos(lojaId, orcaveis(p).filter((i) => i.eco !== null || i.comp !== null).map((i) => [i.codigo, { nome: i.nome, eco: i.eco, comp: i.comp }]));
+
+  /** Lista de escola, pedida sem mudar os itens, com tudo precificado: a loja pode deixar responder sozinha. */
+  const respondeNaHora = (p, loja) => Boolean(loja.na_hora && p.origem && !p.itens.some((i) => i.extra) && !semPreco(p).length);
+  const lerTitulo = (form) => ['escola', 'turma'].map((k) => umaLinha(form.get(k)).slice(0, 80));
+  const limpar = (itens) => itens.filter((i) => !i.extra).map(({ linha, codigo, nome, qtd, coletivo }) => ({ linha, codigo, nome, qtd, coletivo, tenho: false }));
+  function guardarListas(loja, novas) {
+    if (db.listas(loja.id).length + novas.length > MAX_LISTAS) throw new HttpError(400, 'Listas demais', `Cada papelaria pode ter até ${MAX_LISTAS} listas. Apague as antigas.`);
+    return db.guardarListas(loja.id, novas);
+  }
+  const telaListas = (loja, extra = {}, status = 200) => page(views.listas({ config, loja, listas: db.listas(loja.id).map((l) => ({ ...l, itens: precificar(l.itens, db.precos(loja.id)) })), ...extra }), status);
+
+  const rotas = [
+    ['GET', /^\/$/, () => page(views.inicio({ config }))],
+    ['GET', /^\/exemplo$/, () => ir('/exemplo/')],
+    ['GET', /^\/exemplo\/$/, () => page(EXEMPLO, 200, { 'content-security-policy': CSP.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'") })],
+    ['GET', /^\/privacidade$/, () => page(views.privacidade(config))],
+    ['GET', /^\/termos$/, () => page(views.termos(config))],
+    ['GET', /^\/saude$/, () => json({ ok: true })],
+    ['GET', /^\/robots\.txt$/, () => ({ status: 200, type: 'text/plain', body: 'User-agent: *\nDisallow: /p/\nDisallow: /painel\nDisallow: /admin\n' })],
+
+    /* Família */
+    ['GET', /^\/l\/([\w-]+)$/, (req, slug) => { const loja = existe(db.lojaPorSlug(slug)); return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja) })); }],
+    ['POST', /^\/l\/([\w-]+)\/lista$/, async (req, slug) => {
+      const loja = existe(db.lojaPorSlug(slug)); limite(`lista:${ip(req)}`, 60);
+      const l = db.lista(loja.id, (await formulario(req)).get('lista') ?? '');
+      if (!l) return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja), erro: 'Escolha a escola e a turma.' }), 400);
+      return ir(`/p/${db.criarPedido(loja.id, { itens: l.itens, origem: `${l.escola}, ${l.turma}` })}`);
+    }],
+    ['POST', /^\/l\/([\w-]+)$/, async (req, slug) => {
+      const loja = existe(db.lojaPorSlug(slug));
+      // Muitas famílias dividem o mesmo IP na rede do celular e no Wi-Fi da loja.
+      limite(`lista:${ip(req)}`, 60);
+      const form = await envio(req);
+      const de = (erro) => page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(db.loja(loja.id)), erro, texto: String(form.get('texto') ?? '').slice(0, 6000) }), 400);
+      const texto = form.get('texto');
+      if (typeof texto === 'string' && texto.trim()) {
+        const itens = lerTexto(texto.slice(0, 6000));
+        return itens.length ? ir(`/p/${db.criarPedido(loja.id, { itens })}`) : de('Não encontramos itens nessa lista. Escreva um por linha.');
+      }
+      const enviados = form.getAll('fotos').filter((f) => f instanceof File && f.size);
+      if (!enviados.length) return de('Escolha uma foto ou digite a lista.');
+      if (enviados.length > MAX_ARQUIVOS) return de(`Mande até ${MAX_ARQUIVOS} fotos de cada vez.`);
+      const arquivos = [];
+      for (const f of enviados) {
+        const bytes = Buffer.from(await f.arrayBuffer()); const tipo = tipoDeArquivo(bytes);
+        if (!tipo) return de('Use fotos JPG, PNG ou WebP, ou um PDF.');
+        if (bytes.length > MAX_ARQUIVO) return de('Cada arquivo pode ter até 5 MB. Mande uma foto menor.');
+        arquivos.push({ tipo, bytes });
+      }
+      if (!leitor || fila.tamanho() > 100) return de('A leitura de fotos não está disponível agora. Digite a lista.');
+      if (!db.gastarLeitura(loja.id, limiteDeLeituras(loja))) return de('A leitura de fotos não está disponível agora. Digite a lista.');
+      const id = db.criarPedido(loja.id, { arquivos });
+      lerNaFila(id, loja.id);
+      return ir(`/p/${id}`);
+    }],
+    ['GET', /^\/p\/([\w-]+)$/, (req, id) => telaFamilia(req, existe(db.pedido(id)))],
+    ['GET', /^\/p\/([\w-]+)\/status$/, (req, id) => json({ etapa: existe(db.pedido(id)).etapa })],
+    ['GET', /^\/p\/([\w-]+)\/arquivo\/(\d)$/, (req, id, k) => {
+      const a = existe(db.arquivo(id, Number(k)));
+      return { status: 200, type: a.tipo, body: Buffer.from(a.bytes), headers: a.tipo === 'application/pdf' ? { 'content-disposition': 'attachment; filename="lista.pdf"' } : {} };
+    }],
+    ['POST', /^\/p\/([\w-]+)\/reler$/, (req, id) => {
+      const p = existe(db.pedido(id)); const loja = db.loja(p.loja_id);
+      if (!leitor || p.etapa !== 'erro' || p.tentativas >= 3 || !db.gastarLeitura(loja.id, limiteDeLeituras(loja))) return ir(p.etapa === 'erro' ? `/l/${loja.slug}` : `/p/${id}`);
+      db.mudar(id, ['erro'], (q) => { Object.assign(q, { etapa: 'lendo', erro: null, tentativas: q.tentativas + 1 }); });
+      lerNaFila(id, loja.id);
+      return ir(`/p/${id}`);
+    }],
+    ['POST', /^\/p\/([\w-]+)\/pedir$/, async (req, id) => {
+      const antes = existe(db.pedido(id)); const form = await formulario(req);
+      const precos = db.precos(antes.loja_id);
+      const incluir = form.get('acao') === 'incluir';
+      const valores = { familia: umaLinha(form.get('familia')).slice(0, 60), whatsapp: umaLinha(form.get('whatsapp')).slice(0, 25) };
+      const [familia, whatsapp] = [lerNome(valores.familia), lerWhatsapp(valores.whatsapp)];
+      let erro;
+      const p = db.mudar(id, ['revisando'], (q) => {
+        q.itens.forEach((i, x) => { i.tenho = form.has(`tenho${x}`); i.qtd = quantidade(form.get(`qtd${x}`), i.qtd); });
+        q.itens.push(...lerTexto((form.get('extra') ?? '').slice(0, 2000)).map((i) => ({ ...i, extra: true })));
+        q.itens = q.itens.slice(0, MAX_ITENS);
+        if (incluir) return;
+        if (!q.itens.some((i) => !i.tenho)) erro = 'Deixe pelo menos um item sem marcar.';
+        else if (!familia) erro = 'Escreva o seu nome.';
+        else if (!whatsapp) erro = 'Confira o WhatsApp: use o DDD e o número.';
+        else Object.assign(q, { etapa: 'orcar', familia, whatsapp, pedido_em: Date.now(), itens: precificar(q.itens, precos) });
+      });
+      if (p && (erro || incluir)) return telaFamilia(req, p, { erro, valores }, erro ? 400 : 200);
+      if (p && respondeNaHora(p, db.loja(p.loja_id))) db.enviar(id, true);
+      return ir(`/p/${id}`);
+    }],
+    ['POST', /^\/p\/([\w-]+)\/confirmar$/, async (req, id) => {
+      existe(db.pedido(id)); const form = await formulario(req);
+      let erro;
+      const p = db.mudar(id, ['enviado'], (q) => {
+        // A papelaria pode ter mudado os preços enquanto a página estava aberta.
+        if (Number(form.get('versao')) !== q.enviado_em) { erro = 'A papelaria atualizou o orçamento. Confira os preços novos.'; return false; }
+        if (views.vencido(q)) return false;
+        q.itens.forEach((i, x) => { i.opcao = form.get(`opcao${x}`) === 'comp' ? 'comp' : 'eco'; });
+        Object.assign(q, { etapa: 'separar', confirmado_em: Date.now() });
+      });
+      return !p && erro ? telaFamilia(req, db.pedido(id), { erro }, 409) : ir(`/p/${id}`);
+    }],
+    ['POST', /^\/p\/([\w-]+)\/apagar$/, (req, id) => {
+      const p = existe(db.pedido(id));
+      if (['separar', 'pronto', 'entregue'].includes(p.etapa)) return ir(`/p/${id}`);
+      const loja = db.loja(p.loja_id); db.apagarPedido(id);
+      return page(views.recado({ config, titulo: 'Lista apagada', texto: 'A foto e os seus dados saíram do Tá na Lista.', volta: `/l/${loja.slug}`, rotulo: 'Mandar outra lista' }));
+    }],
+
+    /* Conta */
+    ['GET', /^\/criar-conta$/, (req) => (lojaAtual(req) ? ir('/painel') : page(views.criarConta({ config })))],
+    ['POST', /^\/criar-conta$/, async (req) => {
+      const form = await formulario(req);
+      const v = Object.fromEntries(['nome', 'whatsapp', 'endereco', 'email'].map((k) => [k, umaLinha(form.get(k)).slice(0, 160)]));
+      const de = (erro) => page(views.criarConta({ config, erro, v }), 400);
+      const d = { nome: lerNome(v.nome), whatsapp: lerWhatsapp(v.whatsapp), endereco: v.endereco, email: lerEmail(v.email), senha: lerSenha(form.get('senha')) };
+      if (!d.nome) return de('Escreva o nome da papelaria, com 2 a 60 letras.');
+      if (!d.whatsapp) return de('Confira o WhatsApp: use o DDD e o número.');
+      if (!d.email) return de('Confira o e-mail.');
+      if (!d.senha) return de('A senha precisa ter pelo menos 10 caracteres.');
+      limite(`conta:${ip(req)}`, 5);
+      const id = db.criarLoja({ ...d, senha: await hashPassword(d.senha) });
+      return id ? abrirSessao(id) : de('Já existe uma conta com esse e-mail. Entre com a sua senha.');
+    }],
+    ['GET', /^\/entrar$/, (req) => (lojaAtual(req) ? ir('/painel') : page(views.entrar({ config })))],
+    ['POST', /^\/entrar$/, async (req) => {
+      const form = await formulario(req); const email = umaLinha(form.get('email')).toLowerCase().slice(0, 120);
+      limite(`entrar:${ip(req)}`, 20); limite(`entrar:${email}`, 20);
+      const loja = db.lojaPorEmail(email);
+      if (!await checkPassword((form.get('senha') ?? '').slice(0, 200), loja?.senha)) return page(views.entrar({ config, email, erro: 'E-mail ou senha incorretos.' }), 401);
+      return abrirSessao(loja.id);
+    }],
+    ['POST', /^\/sair$/, (req) => { const t = token(req); if (t) db.apagarToken(tokenHash(t)); return ir('/', cookie('', 0)); }],
+    ['GET', /^\/redefinir\/([\w-]+)$/, (req, t) => { existe(db.lojaDoToken(tokenHash(t), 'senha')); return page(views.novaSenha({ config, token: t })); }],
+    ['POST', /^\/redefinir\/([\w-]+)$/, async (req, t) => {
+      const loja = existe(db.lojaDoToken(tokenHash(t), 'senha')); const senha = lerSenha((await formulario(req)).get('senha'));
+      if (!senha) return page(views.novaSenha({ config, token: t, erro: 'A senha precisa ter pelo menos 10 caracteres.' }), 400);
+      db.trocarSenha(loja.id, await hashPassword(senha));
+      return abrirSessao(loja.id);
+    }],
+
+    /* Papelaria */
+    ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarPix(db.pendingPayment(id)); return page(views.painel({ config, loja: db.loja(id), pedidos: db.pedidos(id) })); }],
+    ['GET', /^\/painel\/novidades$/, (req) => { const pedidos = db.pedidos(exigirLoja(req).id); return json({ atual: views.assinatura(pedidos), orcar: pedidos.filter((p) => p.etapa === 'orcar').length }); }],
+    ['GET', /^\/painel\/p\/([\w-]+)$/, (req, id) => {
+      const { loja, p } = meuPedido(req, id);
+      if (p.etapa === 'orcar') { // preços aprendidos depois que a lista chegou
+        const precos = db.precos(loja.id);
+        p.itens.forEach((i) => { if (i.eco === null && i.comp === null) Object.assign(i, { eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null }); });
+      }
+      return telaLoja(req, loja, p);
+    }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/enviar$/, async (req, id) => {
+      const { loja } = meuPedido(req, id); const form = await formulario(req); const precos = db.precos(loja.id);
+      const p = db.mudar(id, ['orcar'], (q) => { aplicarPrecos(q, form, precos); });
+      if (!p) return ir(`/painel/p/${id}`);
+      lembrarPrecos(loja.id, p);
+      if (form.get('acao') === 'salvar') return ir('/painel');
+      const falta = semPreco(p).length;
+      if (!orcaveis(p).length) return telaLoja(req, loja, p, 'Deixe pelo menos um item para orçar.', 400);
+      if (falta) return telaLoja(req, loja, p, `Falta o preço de ${falta === 1 ? '1 item' : `${falta} itens`}. Preencha ou marque “Não tenho”.`, 400);
+      return ir(db.enviar(id) ? `/painel/p/${id}` : '/plano');
+    }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/reabrir$/, (req, id) => { meuPedido(req, id); db.mudar(id, ['enviado'], (p) => { p.etapa = 'orcar'; }); return ir(`/painel/p/${id}`); }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/separar$/, async (req, id) => {
+      const { loja } = meuPedido(req, id); const form = await formulario(req); const pronto = form.get('acao') === 'pronto';
+      let falta = 0;
+      const p = db.mudar(id, ['separar'], (q) => {
+        q.itens.forEach((i, x) => { i.separado = form.has(`sep${x}`); });
+        falta = orcaveis(q).filter((i) => !i.separado).length;
+        if (pronto && !falta) q.etapa = 'pronto';
+      });
+      if (p && pronto && falta) return telaLoja(req, loja, p, `Falta marcar ${falta === 1 ? '1 item' : `${falta} itens`}.`, 400);
+      return ir(pronto ? `/painel/p/${id}` : '/painel');
+    }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/entregar$/, (req, id) => { meuPedido(req, id); db.mudar(id, ['pronto'], (p) => { p.etapa = 'entregue'; }); return ir('/painel'); }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/apagar$/, (req, id) => { meuPedido(req, id); db.apagarPedido(id); return ir('/painel'); }],
+
+    ['POST', /^\/painel\/p\/([\w-]+)\/guardar$/, async (req, id) => {
+      const { loja, p } = meuPedido(req, id); const [escola, turma] = lerTitulo(await formulario(req));
+      if (!escola || !turma) return telaLoja(req, loja, p, 'Escreva a escola e a turma para guardar a lista.', 400);
+      return ir(`/listas/${guardarListas(loja, [{ escola, turma, itens: limpar(p.itens) }])}`);
+    }],
+
+    /* Listas das escolas */
+    ['GET', /^\/listas$/, (req) => telaListas(exigirLoja(req))],
+    ['POST', /^\/listas$/, async (req) => {
+      const loja = exigirLoja(req); const form = await formulario(req); const varias = form.get('varias');
+      const [escola, turma] = lerTitulo(form); const texto = (form.get('itens') ?? '').slice(0, 6000);
+      const { listas: novas, erros } = varias === null ? lerListas(`# ${escola.replace(/[#|]/g, ' ')} | ${turma.replace(/[#|]/g, ' ')}\n${texto.replace(/^\s*#/gm, '')}`) : lerListas(varias.slice(0, 280_000));
+      if (!novas.length && !erros.length) erros.push('Cole pelo menos uma lista.');
+      const ultima = novas.length ? guardarListas(loja, novas) : null;
+      if (erros.length) return telaListas(loja, { erros, v: varias === null ? { escola, turma, itens: texto } : {}, salvas: novas.length }, 400);
+      return ir(varias === null ? `/listas/${ultima}` : '/listas');
+    }],
+    ['POST', /^\/listas\/na-hora$/, async (req) => { const loja = exigirLoja(req); db.responderNaHora(loja.id, (await formulario(req)).has('na_hora')); return ir('/listas'); }],
+    ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => {
+      const loja = exigirLoja(req); const l = existe(db.lista(loja.id, id)); const precos = db.precos(loja.id);
+      return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, precos, salvo: url.searchParams.has('salvo') }));
+    }],
+    ['POST', /^\/listas\/([\w-]+)$/, async (req, id) => {
+      const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id); const l = existe(db.lista(loja.id, id));
+      l.itens = precificar(l.itens, precos); aplicarPrecos(l, form, precos); lembrarPrecos(loja.id, l);
+      l.itens = [...l.itens.filter((i) => !i.falta), ...lerTexto((form.get('extra') ?? '').slice(0, 2000))].slice(0, MAX_ITENS);
+      if (!l.itens.length) db.apagarLista(loja.id, id); else db.mudarLista(loja.id, id, limpar(l.itens));
+      return ir(l.itens.length ? `/listas/${id}?salvo` : '/listas');
+    }],
+    ['POST', /^\/listas\/([\w-]+)\/apagar$/, (req, id) => { db.apagarLista(exigirLoja(req).id, id); return ir('/listas'); }],
+
+    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), salvo: url.searchParams.has('salvo') })); }],
+    ['POST', /^\/precos$/, async (req) => {
+      const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id);
+      db.guardarPrecos(loja.id, Object.entries(precos).filter(([c]) => form.has(`eco:${c}`))
+        .map(([c, v]) => [c, { nome: v.nome, eco: centavos(form.get(`eco:${c}`)), comp: centavos(form.get(`comp:${c}`)) }])
+        .filter(([c, v]) => v.eco !== precos[c].eco || v.comp !== precos[c].comp));
+      return ir('/precos?salvo');
+    }],
+    ['POST', /^\/precos\/colar$/, async (req) => {
+      const loja = exigirLoja(req); const colado = (await formulario(req)).get('colado') ?? ''; const precos = db.precos(loja.id);
+      const { linhas, erros } = lerTabela(colado);
+      if (Object.keys(precos).length + linhas.length > 3000) throw new HttpError(400, 'Tabela grande demais', 'Cole até 3.000 produtos, só os de material escolar.');
+      db.guardarPrecos(loja.id, linhas.map(({ nome, eco, comp }) => { const c = codigoPara(nome, precos); return [c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, nome), eco, comp }]; }));
+      return erros.length || !linhas.length ? page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), erros: erros.length ? erros : ['Nenhum preço encontrado.'], colado: erros.join('\n') }), 400) : ir('/precos?salvo');
+    }],
+    ['GET', /^\/divulgar$/, (req) => { const loja = exigirLoja(req); return page(views.divulgar({ config, loja, link: `${base(req)}/l/${loja.slug}` })); }],
+    ['GET', /^\/divulgar\/cartaz$/, (req) => { const loja = exigirLoja(req); return page(views.cartaz({ config, loja, link: `${base(req)}/l/${loja.slug}` })); }],
+    ['GET', /^\/divulgar\/qr\.svg$/, (req) => { const loja = exigirLoja(req); return { status: 200, type: 'image/svg+xml', body: renderSVG(`${base(req)}/l/${loja.slug}`, { ecc: 'M', border: 2 }) }; }],
+    ['GET', /^\/loja$/, (req, _, __, url) => page(views.minhaLoja({ config, loja: exigirLoja(req), salvo: url.searchParams.has('salvo') }))],
+    ['POST', /^\/loja$/, async (req) => {
+      const loja = exigirLoja(req); const form = await formulario(req);
+      const [nome, whatsapp, endereco] = [lerNome(form.get('nome')), lerWhatsapp(form.get('whatsapp')), umaLinha(form.get('endereco')).slice(0, 160)];
+      if (!nome || !whatsapp) return page(views.minhaLoja({ config, loja, erro: nome ? 'Confira o WhatsApp: use o DDD e o número.' : 'Escreva o nome da papelaria, com 2 a 60 letras.' }), 400);
+      db.mudarLoja(loja.id, { nome, whatsapp, endereco });
+      return ir('/loja?salvo');
+    }],
+    ['POST', /^\/loja\/apagar$/, async (req) => {
+      const loja = exigirLoja(req); limite(`apagar:${loja.id}`, 10);
+      if (!await checkPassword(((await formulario(req)).get('senha') ?? '').slice(0, 200), loja.senha)) return page(views.minhaLoja({ config, loja, erro: 'Senha incorreta. A conta não foi apagada.' }), 401);
+      db.apagarLoja(loja.id);
+      return page(views.recado({ config, titulo: 'Conta apagada', texto: 'Os preços, os pedidos e as fotos foram removidos.' }), 200, cookie('', 0));
+    }],
+
+    /* Plano */
+    ['GET', /^\/plano$/, async (req) => { const { id } = exigirLoja(req); await tentarPix(db.pendingPayment(id)); return page(views.plano({ config, loja: db.loja(id), payment: db.pendingPayment(id), podePagar: podePagar() })); }],
+    ['GET', /^\/plano\/status$/, async (req) => { const { id } = exigirLoja(req); await tentarPix(db.pendingPayment(id)); return json({ etapa: db.pendingPayment(id) ? 'PENDING' : 'FIM' }); }],
+    ['POST', /^\/plano\/pix$/, async (req) => {
+      const loja = exigirLoja(req); limite(`pix:${loja.id}`, 10);
+      try { if (podePagar() && !pago(loja)) await garantirPix(loja.id); } catch (err) {
+        log.error(`Criação do Pix falhou: ${err.message}`);
+        return page(views.plano({ config, loja, podePagar: podePagar(), erro: 'Não conseguimos criar o Pix agora. Tente de novo em alguns minutos.' }), 502);
+      }
+      return ir('/plano');
+    }],
+    ['POST', /^\/webhooks\/abacatepay$/, async (req, _, __, url) => {
+      const raw = (await corpo(req, 200_000)).toString('utf8');
+      if (!isWebhookAuthentic({ raw, headers: req.headers, urlSecret: url.searchParams.get('webhookSecret'), secret: config.webhookSecret })) return { status: 401, type: 'text/plain', body: 'nao autorizado' };
+      let evento; try { evento = JSON.parse(raw); } catch { return { status: 400, type: 'text/plain', body: 'json invalido' }; }
+      // O aviso só dispara a consulta: quem confirma o pagamento é a API.
+      const pg = evento?.event === 'transparent.completed' && db.payment(String(evento.data?.transparent?.id ?? ''));
+      if (pg && pg.status !== 'PAID') { ultimaConsulta.delete(pg.id); await conferirPix(pg); }
+      return json({ ok: true });
+    }],
+
+    ['GET', /^\/admin$/, (req) => { exigirAdmin(req); return page(views.admin({ config, lojas: db.lojas(), receita: db.receita() })); }],
+    ['POST', /^\/admin\/nova$/, async (req) => {
+      exigirAdmin(req); const form = await formulario(req);
+      const v = Object.fromEntries(['nome', 'whatsapp', 'endereco', 'email'].map((k) => [k, umaLinha(form.get(k)).slice(0, 160)]));
+      const d = { nome: lerNome(v.nome), whatsapp: lerWhatsapp(v.whatsapp), endereco: v.endereco, email: lerEmail(v.email) };
+      const de = (erro) => page(views.admin({ config, lojas: db.lojas(), receita: db.receita(), erro, v }), 400);
+      if (!d.nome || !d.whatsapp || !d.email) return de(`Confira ${!d.nome ? 'o nome' : !d.whatsapp ? 'o WhatsApp' : 'o e-mail'} da papelaria.`);
+      // Ninguém conhece esta senha: a papelaria cria a dela pelo link.
+      return db.criarLoja({ ...d, senha: await hashPassword(newToken()), montagem: 1 }) ? ir('/admin') : de('Já existe uma conta com esse e-mail.');
+    }],
+    ['POST', /^\/admin\/([\w-]+)\/montar$/, (req, id) => {
+      exigirAdmin(req); const loja = existe(db.loja(id));
+      if (!loja.montagem) throw new HttpError(403, 'A loja já é da papelaria', 'A papelaria criou a própria senha, e o acesso para montar acabou. Peça para fazer a mudança com você.');
+      return abrirSessao(id, 1, '/listas');
+    }],
+    ['POST', /^\/admin\/([\w-]+)\/redefinir$/, (req, id) => {
+      exigirAdmin(req); const loja = existe(db.loja(id)); const t = newToken();
+      db.addToken(tokenHash(t), id, 'senha', 24 * HORA);
+      return page(views.recado({ config, titulo: 'Link de nova senha', texto: `Envie só para ${loja.email}. Vale por 24 horas e funciona uma vez.`, codigo: `${base(req)}/redefinir/${t}`, volta: '/admin', rotulo: 'Voltar às contas' }));
+    }],
+  ];
+
+  async function atender(req) {
+    const url = new URL(req.url, 'http://interno');
+    const metodo = req.method === 'HEAD' ? 'GET' : req.method;
+    if (metodo === 'GET' && Object.hasOwn(ASSETS, url.pathname)) return { status: 200, ...ASSETS[url.pathname], headers: { 'cache-control': url.pathname.startsWith('/fonts/') ? 'public, max-age=604800' : 'public, max-age=300' } };
+    // Formulários só podem vir das nossas páginas.
+    const origem = req.headers['sec-fetch-site'];
+    if (metodo === 'POST' && !url.pathname.startsWith('/webhooks/') && origem && origem !== 'same-origin' && origem !== 'none') throw new HttpError(403, 'Pedido recusado', 'Abra a página do Tá na Lista e tente de novo.');
+    for (const [m, re, fn] of rotas) {
+      const achou = m === metodo && re.exec(url.pathname);
+      if (achou) return fn(req, achou[1], achou[2], url);
+    }
+    throw naoAchei();
+  }
+
+  const server = http.createServer(async (req, res) => {
+    let out;
+    try { out = await atender(req); } catch (err) {
+      if (!(err instanceof HttpError)) log.error(err);
+      const e = err instanceof HttpError ? err : new HttpError(500, 'Algo deu errado aqui', 'Tente de novo em um minuto. Se você já pagou, seu pagamento continua valendo.');
+      out = e.destino ? ir(e.destino) : page(views.recado({ config, titulo: e.titulo, texto: e.texto, volta: null }), e.status, e.headers);
+    }
+    if (res.destroyed) return;
+    if (out.type) res.setHeader('content-type', out.type);
+    res.writeHead(out.status, { ...SEGURANCA, ...out.headers });
+    res.end(req.method === 'HEAD' ? undefined : out.body);
+  });
+  server.requestTimeout = 120_000; // foto em internet lenta
+
+  const relogio = setInterval(() => {
+    limitador.limpar(); db.purge();
+    for (const [id, t] of ultimaConsulta) if (t < Date.now() - HORA) ultimaConsulta.delete(id);
+  }, HORA);
+  relogio.unref();
+  db.purge();
+  server.on('close', () => clearInterval(relogio));
+  return { server, fila };
+}

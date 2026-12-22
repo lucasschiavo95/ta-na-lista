@@ -1,0 +1,124 @@
+import { centavos, reais } from './logica.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+for (const f of $$('[data-confirmar]')) f.addEventListener('submit', (e) => { if (!confirm(f.dataset.confirmar)) e.preventDefault(); });
+for (const b of $$('[data-imprimir]')) { b.hidden = false; b.addEventListener('click', () => print()); }
+for (const b of $$('[data-copiar]')) {
+  b.hidden = false;
+  const texto = b.textContent;
+  b.addEventListener('click', async () => {
+    const campo = $(`#${b.dataset.copiar}`);
+    try { await navigator.clipboard.writeText(campo.value); b.textContent = 'Copiado'; } catch { campo.select(); b.textContent = 'Texto selecionado: copie'; }
+    setTimeout(() => { b.textContent = texto; }, 2500);
+  });
+}
+// Um toque a mais não pode mandar o formulário duas vezes. O adiamento mantém o valor do botão no envio.
+for (const f of $$('form[method=post]')) f.addEventListener('submit', (e) => setTimeout(() => {
+  if (e.defaultPrevented) return;
+  for (const b of $$('button:not([type=button])', f)) b.disabled = true;
+  if (f.dataset.enviando) e.submitter.textContent = f.dataset.enviando;
+}));
+addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+
+/* Espera uma etapa mudar: leitura da foto, orçamento ou Pix. */
+const espera = $('[data-aguardar]');
+if (espera) {
+  const olhar = async () => {
+    try {
+      const r = await fetch(espera.dataset.aguardar);
+      if (r.status === 404 || (r.ok && (await r.json()).etapa !== espera.dataset.etapa)) return location.reload();
+    } catch { /* sem internet: tenta de novo */ }
+    setTimeout(olhar, espera.dataset.etapa === 'orcar' ? 15_000 : 2500);
+  };
+  setTimeout(olhar, 1500);
+}
+
+/* Painel: avisa quando chega lista nova ou a família confirma. */
+const novidade = $('[data-novidades]');
+if (novidade) setInterval(async () => {
+  try {
+    const { atual, orcar } = await (await fetch(novidade.dataset.novidades)).json();
+    if (atual === novidade.dataset.atual) return;
+    novidade.hidden = false;
+    document.title = `${orcar ? `(${orcar}) ` : ''}Novidade nos pedidos`;
+  } catch { /* tenta na próxima */ }
+}, 15_000);
+
+/* Foto de celular tem vários MB: diminui antes de enviar. */
+const fotos = $('#fotos');
+if (fotos) {
+  const diminuir = async (f) => {
+    if (!f.type.startsWith('image/')) return f;
+    try {
+      const img = await createImageBitmap(f, { imageOrientation: 'from-image' });
+      const escala = Math.min(1, 2000 / Math.max(img.width, img.height));
+      if (escala === 1 && f.size < 1_000_000) return f;
+      const tela = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * escala), height: Math.round(img.height * escala) });
+      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+      const blob = await new Promise((ok) => { tela.toBlob(ok, 'image/jpeg', 0.86); });
+      return blob ? new File([blob], 'lista.jpg', { type: 'image/jpeg' }) : f;
+    } catch { return f; }
+  };
+  const botao = $('button', fotos.form);
+  fotos.addEventListener('change', async () => {
+    botao.disabled = true;
+    const pronto = new DataTransfer();
+    for (const f of await Promise.all([...fotos.files].map(diminuir))) pronto.items.add(f);
+    fotos.files = pronto.files;
+    botao.disabled = false;
+  });
+}
+
+/* Família: total ao vivo e escolha de tudo de uma vez. */
+const orcamento = $('[data-orcamento]');
+if (orcamento) {
+  const linha = $('[data-total]', orcamento);
+  const somar = () => {
+    let total = 0;
+    for (const li of $$('[data-qtd]', orcamento)) total += Number(li.dataset.qtd) * Number($('[data-unico]', li)?.dataset.unico ?? $('input:checked', li).dataset.preco);
+    $('span:last-child', linha).textContent = reais(total);
+    linha.hidden = false;
+    const marcados = $$('input[type=radio]:checked', orcamento);
+    for (const b of $$('[data-todos]', orcamento)) b.setAttribute('aria-pressed', marcados.every((r) => r.value === b.dataset.todos));
+  };
+  orcamento.addEventListener('change', somar);
+  for (const b of $$('[data-todos]', orcamento)) b.addEventListener('click', () => { for (const r of $$(`input[value=${b.dataset.todos}]`, orcamento)) r.checked = true; somar(); });
+  somar();
+}
+
+/* Papelaria: totais enquanto digita. O servidor refaz a conta. */
+const montar = $('[data-montar]');
+if (montar) {
+  const quadro = $('[data-totais]', montar);
+  const somar = () => {
+    const soma = [0, 0];
+    for (const d of $$('[data-item]', montar)) {
+      const fora = $('input[name^=falta]', d).checked;
+      const [eco, comp] = $$(':scope>input', d).map((i) => centavos(i.value));
+      const qtd = Number($('input[type=number]', d).value) || 1;
+      d.classList.toggle('riscado', fora); d.classList.toggle('sem', !fora && eco === null && comp === null);
+      if (!fora) { soma[0] += (eco ?? comp ?? 0) * qtd; soma[1] += (comp ?? eco ?? 0) * qtd; }
+    }
+    $$('strong', quadro).forEach((s, i) => { s.textContent = reais(soma[i]); });
+    quadro.hidden = false;
+  };
+  montar.addEventListener('input', somar);
+  // Enter em um campo de preço vai para o próximo, em vez de enviar o orçamento pela metade.
+  montar.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || !e.target.matches('input[type=text],input[type=number]')) return;
+    e.preventDefault();
+    const campos = $$('[data-item]>input', montar);
+    campos[campos.indexOf(e.target) + 1]?.focus();
+  });
+  somar();
+}
+
+const busca = $('#busca');
+if (busca) {
+  busca.closest('[data-busca]').hidden = false;
+  const liso = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  busca.addEventListener('input', () => { for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim())); });
+  busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+}

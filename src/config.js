@@ -1,0 +1,31 @@
+export function loadConfig(env = process.env) {
+  const inteiro = (nome, padrao, minimo) => {
+    const n = Number(env[nome] || padrao);
+    if (!Number.isInteger(n) || n < minimo) throw new Error(`${nome} precisa ser um número inteiro, no mínimo ${minimo}`);
+    return n;
+  };
+  if (env.ADMIN_PASSWORD && env.ADMIN_PASSWORD.length < 16) throw new Error('ADMIN_PASSWORD precisa ter pelo menos 16 caracteres');
+  if (env.PUBLIC_URL && !/^https?:\/\/[^/]+\/*$/.test(env.PUBLIC_URL)) throw new Error('PUBLIC_URL precisa ser só o endereço, como https://tanalista.com.br');
+  const fim = env.SEASON_END || '2027-03-31';
+  const seasonEnd = /^\d{4}-\d\d-\d\d$/.test(fim) ? Date.parse(`${fim}T23:59:59-03:00`) : NaN;
+  if (Number.isNaN(seasonEnd)) throw new Error('SEASON_END precisa ser uma data, como 2027-03-31');
+  return {
+    port: Number(env.PORT || 3000),
+    dbPath: env.DB_PATH || './ta-na-lista.db',
+    priceCents: inteiro('PRICE_CENTS', 49000, 100),
+    listasDoPacote: inteiro('SETUP_LISTS', 20, 1),
+    seasonEnd,
+    leiturasTeste: inteiro('READS_TRIAL', 15, 0),
+    leiturasPlano: inteiro('READS_PLAN', 300, 0),
+    publicUrl: (env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
+    contactEmail: env.CONTACT_EMAIL ?? '',
+    sellerName: env.SELLER_NAME ?? '',
+    adminPassword: env.ADMIN_PASSWORD ?? '',
+    abacatePayKey: env.ABACATEPAY_API_KEY ?? '',
+    webhookSecret: env.ABACATEPAY_WEBHOOK_SECRET ?? '',
+    anthropicKey: env.ANTHROPIC_API_KEY ?? '',
+    aiModel: env.AI_MODEL || 'claude-opus-5-6',
+    // O cabeçalho em que a hospedagem escreve o endereço de quem acessa.
+    trustProxy: { 1: 'x-forwarded-for', 'x-real-ip': 'x-real-ip' }[env.TRUST_PROXY] ?? '',
+  };
+}
