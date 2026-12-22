@@ -1,7 +1,7 @@
 import { renderSVG } from 'uqr';
 import { html } from './html.js';
 import { DAY, ENVIOS_TESTE, GUARDAR_DIAS, RASCUNHO_DIAS, VALIDADE_DIAS, pago } from './db.js';
-import { escreverListas, normal, orcaveis, preco, reais, semPreco, semSimbolo, total } from './logica.js';
+import { escreverListas, linhaRepetida, orcaveis, preco, reais, semPreco, semSimbolo, total } from './logica.js';
 
 const FUSO = 'America/Sao_Paulo';
 export const dia = (ms) => new Date(ms).toLocaleDateString('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -12,9 +12,7 @@ const zap = (numero, texto) => `https://wa.me/55${numero}?text=${encodeURICompon
 export const daOpcao = (i) => i.opcao ?? 'eco';
 export const vencido = (p, agora = Date.now()) => p.etapa === 'enviado' && p.enviado_em + VALIDADE_DIAS * DAY < agora;
 
-// "Na lista: 2 colas em bastão" só ajuda quando diz algo diferente do nome e da quantidade que já estão na tela.
-const palavras = (s) => (normal(s).match(/[a-z0-9]+/g) ?? []).map((w) => w.replace(/s$/, '')).join(' ');
-const naLista = (i) => ![`${i.qtd} ${i.nome}`, i.qtd === 1 && i.nome].some((t) => t && palavras(t) === palavras(i.linha)) && html`<small>Na lista: ${i.linha}</small>`;
+const naLista = (i) => !linhaRepetida(i) && html`<small>Na lista: ${i.linha}</small>`;
 
 const marca = html`<span class="borracha"><span><b>Tá na</b></span><span><b>Lista</b></span></span>`;
 function pagina({ config, loja, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa }) {

@@ -1,9 +1,9 @@
-import { centavos, itemDoCatalogo, lerResposta, lerTexto, orcaveis, pedidoDeLeitura, precificar, preco, reais, semPreco, semSimbolo, tabelaInicial, total } from './logica.js';
+import { centavos, itemDoCatalogo, lerResposta, lerTexto, linhaRepetida, orcaveis, ordemDaTurma, pedidoDeLeitura, precificar, preco, reais, semPreco, semSimbolo, tabelaInicial, total } from './logica.js';
 
 const $ = (s, raiz = document) => raiz.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (q, um, muitos) => `${q} ${q === 1 ? um : muitos}`;
-const CHAVE = 'ta-na-lista-1';
+const CHAVE = 'ta-na-lista-2';
 const LOJA = 'Papelaria Girassol';
 const EXEMPLO = `2 cadernos universitários 96 folhas
 1 caderno de desenho grande
@@ -29,12 +29,13 @@ let S;
 let foto = null; // só na memória desta aba
 let lendo = null;
 let erro = '';
+let erroLoja = ''; // some no próximo desenho
 
 function inicial() {
   const precos = tabelaInicial();
   const pedido = (id, familia, etapa, lista, extra = {}) => ({ id, familia, etapa, itens: precificar(lerTexto(lista), precos), escolha: {}, ...extra });
   return {
-    lado: 'familia', tela: 'pedidos', aberto: null, meu: null, digitando: false, texto: '', busca: '', precos, seq: 4,
+    lado: 'familia', tela: 'pedidos', aberto: null, meu: null, digitando: false, texto: '', busca: '', precos, seq: 4, escolas: ESCOLAS, nova: { escola: '', turma: '', itens: '' },
     pedidos: [
       pedido(1, 'Juliana', 'orcar', '3 cadernos brochurão\n1 estojo\n2 canetas azuis\n1 marca-texto\n1 régua 30 cm\n1 minidicionário\n1 flauta doce\n1 cola branca'),
       pedido(2, 'Marcos', 'enviado', '1 agenda\n1 caderno 10 matérias\n1 lapiseira\n1 grafite 0.7\n1 calculadora\n1 compasso'),
@@ -47,6 +48,10 @@ const pedido = (id) => S.pedidos.find((p) => p.id === id);
 const meu = () => pedido(S.meu);
 const escolhido = (p) => (i) => p.escolha[p.itens.indexOf(i)] ?? p.padrao ?? 'eco';
 const relogio = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? n(s, 'segundo', 'segundos') : `${Math.floor(s / 60)} min ${s % 60} s`; };
+const naLista = (i) => (linhaRepetida(i) ? '' : `<small>Na lista: ${esc(i.linha)}</small>`);
+/** As listas agrupadas por escola, com o índice que cada uma tem em S.escolas. */
+const porEscola = () => [...Map.groupBy(S.escolas.map(([escola, turma, lista], x) => ({ escola, turma, lista, x })), (l) => l.escola)]
+  .map(([escola, turmas]) => [escola, turmas.sort((a, b) => ordemDaTurma(a.turma) - ordemDaTurma(b.turma) || a.turma.localeCompare(b.turma, 'pt-BR', { numeric: true }))]);
 const topo = (titulo, texto = '') => `<div class="topo"><h2 tabindex="-1">${titulo}</h2>${texto && `<p>${texto}</p>`}</div>`;
 
 /* ---------- Família ---------- */
@@ -59,7 +64,7 @@ function familia() {
 const avisoErro = () => (erro ? `<p class="aviso" role="alert" style="color:var(--ink)">${esc(erro)}</p>` : '');
 
 const comeco = () => `<p class="topo quem">${LOJA}</p>${topo('Escolha a escola e receba o orçamento na hora')}
-<div class="folha"><label class="nome" for="escola" style="margin-top:0">Escola e turma</label><select id="escola">${ESCOLAS.map(([e, a], x) => `<option value="${x}">${a}, ${e}</option>`).join('')}</select><div class="acoes"><button type="button" class="cheio" data-a="escola">Abrir a lista</button></div></div>
+<div class="folha"><label class="nome" for="escola" style="margin-top:0">Escola e turma</label><select id="escola">${porEscola().map(([e, turmas]) => `<optgroup label="${esc(e)}">${turmas.map((l) => `<option value="${l.x}">${esc(l.turma)}, ${esc(e)}</option>`).join('')}</optgroup>`).join('')}</select><div class="acoes"><button type="button" class="cheio" data-a="escola">Abrir a lista</button></div></div>
 <h3 style="margin:26px 0 12px;color:#fff">Não achou a sua? Mande para a gente</h3><div class="acoes" style="margin-top:0"><label class="arquivo sobre">Mandar foto da lista<input type="file" id="foto" accept="image/jpeg,image/png,image/webp"></label><button type="button" class="sobre vazado" data-a="digitar">Digitar a lista</button></div>${avisoErro()}
 <div class="acoes" style="margin-top:26px"><button type="button" class="fino" style="color:#fff" data-a="exemplo">Testar com esta lista</button></div>
 <div class="caderno"><b>Material, 4º ano</b><br>${EXEMPLO.split('\n').map(esc).join('<br>')}</div>`;
@@ -67,7 +72,7 @@ const comeco = () => `<p class="topo quem">${LOJA}</p>${topo('Escolha a escola e
 const digitar = () => `${topo('Digite ou cole a lista')}<div class="folha"><label class="nome" for="texto" style="margin-top:0">Um item por linha</label><textarea id="texto" maxlength="6000">${esc(S.texto)}</textarea>${avisoErro()}<div class="acoes"><button type="button" data-a="ler-texto">Continuar</button><button type="button" class="fino" data-a="inicio">Voltar</button></div></div>`;
 
 const revisando = (p) => `${topo('Confira e marque o que já tem em casa', `${p.origem ? `${esc(p.origem)}. ` : ''}Encontramos ${n(p.itens.length, 'item', 'itens')}. O que você marcar fica fora do orçamento.`)}
-<div class="folha"><ul>${p.itens.map((i, x) => `<li class="item ${i.tenho ? 'tenho' : ''}"><input type="checkbox" id="t${x}" data-tenho="${x}" ${i.tenho ? 'checked' : ''}><label for="t${x}">${esc(i.nome)}<small>${i.tenho ? 'Já tenho em casa' : `Na lista: ${esc(i.linha)}`}</small></label>
+<div class="folha"><ul>${p.itens.map((i, x) => `<li class="item ${i.tenho ? 'tenho' : ''}"><input type="checkbox" id="t${x}" data-tenho="${x}" ${i.tenho ? 'checked' : ''}><label for="t${x}">${esc(i.nome)}${i.tenho ? '<small>Já tenho em casa</small>' : naLista(i)}</label>
 <div class="qtd"><button type="button" class="claro" data-a="menos" data-x="${x}" aria-label="Diminuir ${esc(i.nome)}">−</button><output>${i.qtd}</output><button type="button" class="claro" data-a="mais" data-x="${x}" aria-label="Aumentar ${esc(i.nome)}">+</button></div>
 ${i.coletivo ? '<p class="alerta">Parece item de uso coletivo. Pela lei, escola particular não pode exigir da família. Vale perguntar à escola antes de comprar.</p>' : ''}</li>`).join('')}</ul></div>
 <div class="folha"><label class="nome" for="extra" style="margin-top:0">Faltou algum item?</label><div style="display:flex;gap:8px"><input type="text" id="extra" maxlength="120" autocomplete="off"><button type="button" class="claro" data-a="somar-item">Incluir</button></div>
@@ -79,21 +84,23 @@ const esperando = (p) => `${topo(`Recebemos, ${esc(p.familia)}`, `A ${LOJA} est�
 function orcamento(p) {
   const de = escolhido(p); const itens = orcaveis(p); const falta = p.itens.filter((i) => i.falta && !i.tenho);
   const todos = (o) => itens.every((i) => de(i) === o);
-  return `${topo('Seu orçamento ficou pronto', 'Escolha uma opção. Se quiser, troque item por item.')}
+  return `${topo('Seu orçamento ficou pronto', 'Escolha uma opção. Se quiser, toque em um preço para trocar só aquele item.')}
 <div class="folha"><div class="duas">${[['eco', 'Econômico'], ['comp', 'Completo']].map(([o, t]) => `<button type="button" class="opcao" data-a="padrao" data-o="${o}" aria-pressed="${todos(o)}">${t}<strong>${reais(total(p, o))}</strong></button>`).join('')}</div>
-<ul style="margin-top:10px">${itens.map((i) => { const x = p.itens.indexOf(i); const [e, c] = [preco(i, 'eco'), preco(i, 'comp')]; return `<li class="item"><div style="grid-column:1/3;font-weight:600">${i.qtd} × ${esc(i.nome)}</div><strong>${reais(preco(i, de(i)) * i.qtd)}</strong>${e !== c ? `<div class="par">${[['eco', 'Econômico', e], ['comp', 'Completo', c]].map(([o, t, v]) => `<button type="button" data-a="trocar" data-x="${x}" data-o="${o}" aria-pressed="${de(i) === o}"><span>${t}</span> <span>${reais(v)}</span><span class="fala"> cada, ${esc(i.nome)}</span></button>`).join('')}</div>` : ''}</li>`; }).join('')}</ul>
+<div class="trocar cab" aria-hidden="true"><span>Valor de cada item</span><span>Econômico</span><span>Completo</span></div>
+<ul>${itens.map((i) => { const x = p.itens.indexOf(i); const [e, c] = [preco(i, 'eco'), preco(i, 'comp')]; return `<li class="trocar"><p>${i.qtd} × ${esc(i.nome)}</p>${e === c ? `<strong>${reais(e * i.qtd)}</strong>` : [['eco', 'econômico', e], ['comp', 'completo', c]].map(([o, t, v]) => `<button type="button" data-a="trocar" data-x="${x}" data-o="${o}" aria-pressed="${de(i) === o}"><span class="fala">${esc(i.nome)}, ${t}, </span>${semSimbolo(v * i.qtd)}</button>`).join('')}</li>`; }).join('')}</ul>
 ${falta.length ? `<p class="aviso">A papelaria não tem: ${falta.map((i) => esc(i.nome)).join(', ')}.</p>` : ''}
-<p class="soma"><span>Total</span><span>${reais(total(p, de))}</span></p><div class="acoes"><button type="button" class="cheio" data-a="confirmar">Confirmar e mandar separar</button></div><p class="nota" style="margin-top:10px">O pagamento é na retirada.</p></div>`;
+<p class="nota" style="margin-top:10px">Ao confirmar, a papelaria separa o material. O pagamento é na loja, na retirada.</p>
+<div class="fixo junto"><p>Total<strong>${reais(total(p, de))}</strong></p><button type="button" data-a="confirmar">Confirmar pedido</button></div></div>`;
 }
 const separando = (p) => `${topo('Pedido confirmado', 'A papelaria já pode separar o seu material. Avisamos quando ficar pronto.')}<div class="folha"><p class="soma" style="border:0;margin:0;padding:0"><span>Total na retirada</span><span>${reais(total(p, escolhido(p)))}</span></p><div class="acoes"><button type="button" data-a="ver-loja">Separar na papelaria</button></div></div>`;
 const pronto = (p) => `${topo('Pode vir buscar', `O seu material está separado na ${LOJA}, em nome de ${esc(p.familia)}.`)}<div class="folha"><p class="soma" style="border:0;margin:0;padding:0"><span>Total na retirada</span><span>${reais(total(p, escolhido(p)))}</span></p><div class="acoes"><button type="button" class="claro" data-a="inicio">Mandar outra lista</button></div></div>`;
 
 /* ---------- Papelaria ---------- */
-const abas = () => `<nav class="abas" aria-label="Papelaria">${[['pedidos', 'Pedidos'], ['precos', 'Preços']].map(([t, nome]) => `<button type="button" data-a="tela" data-t="${t}" ${S.tela === t ? 'aria-current="page"' : ''}>${nome}</button>`).join('')}</nav>`;
+const abas = () => `<nav class="abas" aria-label="Papelaria">${[['pedidos', 'Pedidos'], ['listas', 'Listas'], ['precos', 'Preços']].map(([t, nome]) => `<button type="button" data-a="tela" data-t="${t}" ${S.tela === t ? 'aria-current="page"' : ''}>${nome}</button>`).join('')}</nav>`;
 function loja() {
   const p = pedido(S.aberto);
   if (S.tela === 'pedidos' && p) return p.etapa === 'orcar' ? montar(p) : p.etapa === 'separar' ? separar(p) : resumo(p);
-  return abas() + (S.tela === 'precos' ? tabela() : pedidos());
+  return abas() + { precos: tabela, listas, pedidos }[S.tela]();
 }
 function pedidos() {
   const grupos = [['orcar', 'Para orçar', 'Nenhuma lista esperando.'], ['separar', 'Para separar', 'Nada para separar.'], ['enviado', 'Esperando a família', 'Nenhum orçamento em aberto.'], ['pronto', 'Prontos para retirada', '']];
@@ -101,15 +108,25 @@ function pedidos() {
   return `<p class="topo quem">${LOJA}</p>${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : 'Tudo orçado')}<div class="folha">${grupos.map(([e, titulo, vazio], g) => {
     const lista = S.pedidos.filter((p) => p.etapa === e);
     if (!lista.length && !vazio) return '';
-    return `<h3 ${g ? 'style="margin-top:22px"' : ''}>${titulo}</h3>${lista.map((p) => { const falta = semPreco(p).length; return `<button type="button" class="pedido" data-a="abrir" data-id="${p.id}"><span>${esc(p.familia)}<small>${n(orcaveis(p).length, 'item', 'itens')}${e === 'orcar' ? `, ${falta ? `${falta} sem preço` : 'todos com preço'}` : ''}</small></span><strong>${e === 'orcar' ? 'Orçar' : reais(total(p, escolhido(p)))}</strong></button>`; }).join('') || `<p class="vazio">${vazio}</p>`}`;
+    return `<h3 ${g ? 'style="margin-top:22px"' : ''}>${titulo}</h3>${lista.map((p) => { const falta = semPreco(p).length; return `<button type="button" class="pedido" data-a="abrir" data-id="${p.id}"><span>${esc(p.familia)}<small>${p.origem ? `${esc(p.origem)}. ` : ''}${n(orcaveis(p).length, 'item', 'itens')}${e === 'orcar' ? `, ${falta ? `${falta} sem preço` : 'todos com preço'}` : ''}</small></span><strong>${e === 'orcar' ? 'Orçar' : reais(total(p, escolhido(p)))}</strong></button>`; }).join('') || `<p class="vazio">${vazio}</p>`}`;
   }).join('')}</div>`;
 }
+const listas = () => `${topo('Listas das escolas', 'Cadastre a lista uma vez. Depois, a família só escolhe a escola e a turma.')}
+<details class="folha" ${S.nova.escola || erroLoja ? 'open' : ''}><summary>Cadastrar uma lista</summary>${erroLoja ? `<p class="aviso" role="alert">${esc(erroLoja)}</p>` : ''}<div class="titulos">${[['escola', 'Escola'], ['turma', 'Turma']].map(([k, t]) => `<div><label class="nome" for="nova-${k}">${t}</label><input type="text" id="nova-${k}" data-nova="${k}" maxlength="80" autocomplete="off" value="${esc(S.nova[k])}"></div>`).join('')}</div>
+<label class="nome" for="nova-itens">Itens, um por linha</label><textarea id="nova-itens" data-nova="itens" maxlength="6000" style="min-height:120px">${esc(S.nova.itens)}</textarea><div class="acoes"><button type="button" class="cheio" data-a="cadastrar">Cadastrar lista</button></div><p class="nota" style="margin-top:10px">No serviço de verdade, também dá para cadastrar pela foto.</p></details>
+<div class="folha escolas">${porEscola().map(([escola, turmas]) => `<details open><summary>${esc(escola)}<small>${n(turmas.length, 'turma', 'turmas')}</small></summary>${turmas.map((l) => { const itens = precificar(lerTexto(l.lista), S.precos); const falta = itens.filter((i) => preco(i, 'eco') === null).length; return `<button type="button" class="pedido" data-a="ver-lista" data-x="${l.x}"><span>${esc(l.turma)}<small>${n(itens.length, 'item', 'itens')}, ${falta ? `${falta} sem preço` : 'pronta'}</small></span><strong>Testar<span class="fala"> como família</span></strong></button>`; }).join('')}</details>`).join('')}</div>`;
 const voltar = '<button type="button" class="fino" style="color:#fff;margin-bottom:8px" data-a="fechar">Voltar aos pedidos</button>';
 const campos = (nome, v, attr) => ['eco', 'comp'].map((o) => `<input type="text" inputmode="decimal" autocomplete="off" maxlength="10" data-${attr} data-o="${o}" aria-label="${o === 'eco' ? 'Econômico' : 'Completo'}, ${esc(nome)}" value="${semSimbolo(v[o])}">`).join('');
 const cabeca = '<div class="precos cab" aria-hidden="true"><span>Preço de cada um</span><span>Econômico</span><span>Completo</span></div>';
-const somas = (p) => { const f = semPreco(p).length; return `<div class="duas" style="margin-top:12px"><p>Econômico<br><strong style="font-size:24px">${reais(total(p, 'eco'))}</strong></p><p>Completo<br><strong style="font-size:24px">${reais(total(p, 'comp'))}</strong></p></div>${f ? `<p class="aviso">${n(f, 'item está', 'itens estão')} sem preço. Digite uma vez: na próxima lista ele já vem preenchido.</p>` : ''}<div class="acoes"><button type="button" class="cheio" data-a="enviar" ${f || !orcaveis(p).length ? 'disabled' : ''}>Enviar orçamento</button></div>`; };
-const montar = (p) => `${voltar}${topo(`Lista de ${esc(p.familia)}`, 'Os itens e os seus preços já estão preenchidos. Confira e envie.')}<div class="folha">${foto && p.id === S.meu ? `<details><summary>Ver a foto da lista</summary><img class="foto" src="${foto}" alt="Foto da lista enviada pela família"></details>` : ''}${cabeca}${p.itens.map((i, x) => (i.tenho ? '' : `<div class="precos ${i.falta ? 'riscado' : preco(i, 'eco') === null ? 'sem' : ''}" data-linha="${x}"><span><strong style="font-weight:600">${i.qtd} × ${esc(i.nome)}</strong><small>Na lista: ${esc(i.linha)}</small></span>${campos(i.nome, i, `preco="${x}"`)}<label class="nao"><input type="checkbox" data-falta="${x}" ${i.falta ? 'checked' : ''}>Não tenho este item</label></div>`)).join('')}<div id="somas">${somas(p)}</div></div>`;
-const separar = (p) => { const de = escolhido(p); const feitos = new Set(p.separados ?? []); const itens = orcaveis(p); return `${voltar}${topo(`Separar para ${esc(p.familia)}`, `${itens.filter((i) => feitos.has(p.itens.indexOf(i))).length} de ${itens.length} separados.`)}<div class="folha"><ul>${itens.map((i) => { const x = p.itens.indexOf(i); return `<li class="item"><input type="checkbox" id="s${x}" data-separado="${x}" ${feitos.has(x) ? 'checked' : ''}><label for="s${x}">${i.qtd} × ${esc(i.nome)}<small>${preco(i, 'eco') === preco(i, 'comp') ? 'Opção única' : de(i) === 'eco' ? 'Econômico' : 'Completo'}</small></label><span>${reais(preco(i, de(i)) * i.qtd)}</span></li>`; }).join('')}</ul><p class="soma"><span>Receber na retirada</span><span>${reais(total(p, de))}</span></p><div class="acoes"><button type="button" class="cheio" data-a="aprontar" ${itens.every((i) => feitos.has(p.itens.indexOf(i))) ? '' : 'disabled'}>Avisar que está pronto</button></div></div>`; };
+const somas = (p) => `<div class="duas">${[['eco', 'Econômico'], ['comp', 'Completo']].map(([o, t]) => `<p>${t}<strong>${reais(total(p, o))}</strong></p>`).join('')}</div>`;
+const recado = () => (erroLoja ? `<p class="aviso" role="alert" style="margin:0 0 14px">${esc(erroLoja)}</p>` : '');
+function montar(p) {
+  const itens = p.itens.map((i, x) => ({ i, x })).filter(({ i }) => !i.tenho); const falta = ({ i }) => !i.falta && preco(i, 'eco') === null;
+  const linha = ({ i, x }) => `<div class="precos ${i.falta ? 'riscado' : preco(i, 'eco') === null ? 'sem' : ''}" data-linha="${x}"><span><strong style="font-weight:600">${i.qtd} × ${esc(i.nome)}</strong>${naLista(i)}</span>${campos(i.nome, i, `preco="${x}"`)}<label class="nao"><input type="checkbox" data-falta="${x}" ${i.falta ? 'checked' : ''}>Não tenho</label></div>`;
+  const [sem, com] = [itens.filter(falta), itens.filter((v) => !falta(v))];
+  return `${voltar}${topo(`Lista de ${esc(p.familia)}`, `${p.origem ? `${esc(p.origem)}. ` : ''}Os seus preços já estão preenchidos. Confira e envie.`)}<div class="folha">${foto && p.id === S.meu ? `<details><summary>Ver a foto da lista</summary><img class="foto" src="${foto}" alt="Foto da lista enviada pela família"></details>` : ''}${recado()}${sem.length ? `<h3>Falta o preço de ${n(sem.length, 'item', 'itens')}</h3><p class="nota">Digite uma vez: na próxima lista ele já vem preenchido.</p>` : ''}${cabeca}${sem.map(linha).join('')}${sem.length && com.length ? `<h3 class="outros">Confira os outros ${com.length}</h3>` : ''}${com.map(linha).join('')}<div class="fixo"><div id="somas">${somas(p)}</div><button type="button" class="cheio" data-a="enviar">Enviar orçamento</button></div></div>`;
+}
+const separar = (p) => { const de = escolhido(p); const feitos = new Set(p.separados ?? []); const itens = orcaveis(p); return `${voltar}${topo(`Separar para ${esc(p.familia)}`, `${itens.filter((i) => feitos.has(p.itens.indexOf(i))).length} de ${itens.length} separados.`)}<div class="folha">${recado()}<ul>${itens.map((i) => { const x = p.itens.indexOf(i); return `<li class="item"><input type="checkbox" id="s${x}" data-separado="${x}" ${feitos.has(x) ? 'checked' : ''}><label for="s${x}">${i.qtd} × ${esc(i.nome)}<small>${preco(i, 'eco') === preco(i, 'comp') ? 'Opção única' : de(i) === 'eco' ? 'Econômico' : 'Completo'}</small></label><span>${reais(preco(i, de(i)) * i.qtd)}</span></li>`; }).join('')}</ul><p class="soma"><span>Receber na retirada</span><span>${reais(total(p, de))}</span></p><div class="fixo"><button type="button" class="cheio" data-a="aprontar">Está tudo separado</button></div></div>`; };
 const resumo = (p) => `${voltar}${topo(p.etapa === 'pronto' ? `Pronto para ${esc(p.familia)}` : 'Orçamento enviado', p.gasto < 1_800_000 ? `Você montou este orçamento em ${relogio(p.gasto)}.` : p.origem ? 'A lista da escola já estava com os preços. A família recebeu na hora.' : '')}<div class="folha"><div class="duas"><p>Econômico<br><strong style="font-size:24px">${reais(total(p, 'eco'))}</strong></p><p>Completo<br><strong style="font-size:24px">${reais(total(p, 'comp'))}</strong></p></div><p class="nota" style="margin-top:14px">${p.etapa === 'pronto' ? 'A família já pode buscar e pagar.' : 'No serviço de verdade, a família recebe o link pelo WhatsApp. Quando ela confirmar, o pedido aparece em “Para separar”.'}</p>${p.id === S.meu ? '<div class="acoes"><button type="button" data-a="ver-familia">Ver o que a família recebe</button></div>' : ''}</div>`;
 const achados = () => { const b = S.busca.trim().toLowerCase(); return Object.entries(S.precos).filter(([, v]) => !b || v.nome.toLowerCase().includes(b)); };
 const linhasPreco = () => achados().map(([id, v]) => `<div class="precos ${v.eco == null && v.comp == null ? 'sem' : ''}"><span style="font-weight:600">${esc(v.nome)}</span>${campos(v.nome, v, `tabela="${esc(id)}"`)}</div>`).join('') || '<p class="vazio">Nenhum item com esse nome.</p>';
@@ -122,8 +139,8 @@ function desenhar({ foco } = {}) {
   for (const lado of ['familia', 'loja']) { $(`#${lado}`).classList.toggle('vez', S.lado === lado); $(`[data-lado=${lado}]`).setAttribute('aria-pressed', S.lado === lado); }
   const novos = S.pedidos.filter((p) => p.etapa === 'orcar' || p.etapa === 'separar').length;
   $('#novos').hidden = !novos; $('#novos').textContent = novos;
-  guardar();
-  if (foco) { const alvo = $(foco); if (!alvo) return; alvo.focus({ preventScroll: true }); if (alvo.matches('h2')) scrollTo({ top: 0 }); }
+  guardar(); erroLoja = '';
+  if (foco) { const alvo = $(foco); if (!alvo) return; const erroNaTela = $('#loja .aviso[role=alert]'); alvo.focus({ preventScroll: true }); if (erroNaTela && $('#loja').contains(alvo)) erroNaTela.scrollIntoView({ block: 'center' }); else if (alvo.matches('h2')) scrollTo({ top: 0 }); }
 }
 const dizer = (t) => { $('#fala').textContent = t; };
 const irPara = (lado) => { S.lado = lado; };
@@ -180,7 +197,16 @@ const ACOES = {
   digitar() { S.digitando = true; erro = ''; desenhar({ foco: '#texto' }); },
   inicio() { descartar(); desenhar({ foco: '#familia h2' }); },
   cancelar() { lendo?.abort(); lendo = null; desenhar({ foco: '#familia h2' }); },
-  escola() { const [e, a, lista] = ESCOLAS[$('#escola').value]; novoPedido(lerTexto(lista), 'Carla'); meu().origem = `${e}, ${a}`; desenhar({ foco: '#familia h2' }); },
+  escola(d) { const [e, a, lista] = S.escolas[d.x ?? $('#escola').value]; novoPedido(lerTexto(lista), 'Carla'); meu().origem = `${e}, ${a}`; desenhar({ foco: '#familia h2' }); },
+  'ver-lista'(d) { descartar(); irPara('familia'); ACOES.escola(d); },
+  cadastrar() {
+    const [escola, turma] = [S.nova.escola, S.nova.turma].map((v) => v.trim()); const itens = lerTexto(S.nova.itens);
+    erroLoja = !escola ? 'Escreva o nome da escola.' : !turma ? 'Escreva a turma.' : !itens.length ? 'Escreva pelo menos um item.' : '';
+    if (erroLoja) return desenhar({ foco: !escola ? '#nova-escola' : !turma ? '#nova-turma' : '#nova-itens' });
+    const igual = (l) => l[0].toLowerCase() === escola.toLowerCase() && l[1].toLowerCase() === turma.toLowerCase();
+    S.escolas = [...S.escolas.filter((l) => !igual(l)), [escola, turma, S.nova.itens]]; S.nova = { escola: '', turma: '', itens: '' };
+    dizer(`Lista de ${turma}, ${escola} cadastrada`); desenhar({ foco: '#loja h2' });
+  },
   exemplo() { novoPedido(lerTexto(EXEMPLO), 'Carla'); },
   'ler-texto'() { novoPedido(lerTexto(S.texto)); },
   menos(d) { const i = meu().itens[d.x]; i.qtd = Math.max(1, i.qtd - 1); desenhar({ foco: `[data-a=menos][data-x="${d.x}"]` }); },
@@ -200,11 +226,17 @@ const ACOES = {
   abrir(d) { const p = pedido(Number(d.id)); S.aberto = p.id; if (p.etapa === 'orcar') { p.itens = p.itens.map((i) => ({ ...i, eco: i.eco ?? S.precos[i.codigo]?.eco ?? null, comp: i.comp ?? S.precos[i.codigo]?.comp ?? null })); p.inicio ??= Date.now(); } desenhar({ foco: '#loja h2' }); },
   fechar() { S.aberto = null; desenhar({ foco: '#loja h2' }); },
   enviar() {
-    const p = pedido(S.aberto);
+    const p = pedido(S.aberto); const falta = semPreco(p).length;
+    erroLoja = !orcaveis(p).length ? 'Deixe pelo menos um item para orçar.' : falta ? `Falta o preço de ${n(falta, 'item', 'itens')}. Preencha ou marque “Não tenho”.` : '';
+    if (erroLoja) return desenhar({ foco: falta ? '#loja .sem input' : '#loja h2' });
     for (const i of orcaveis(p)) S.precos[i.codigo] = { nome: itemDoCatalogo(i.codigo)?.nome ?? i.nome, eco: i.eco, comp: i.comp };
     p.gasto = Date.now() - p.inicio; p.etapa = 'enviado'; desenhar({ foco: '#loja h2' });
   },
-  aprontar() { pedido(S.aberto).etapa = 'pronto'; desenhar({ foco: '#loja h2' }); },
+  aprontar() {
+    const p = pedido(S.aberto); const falta = orcaveis(p).filter((i) => !(p.separados ?? []).includes(p.itens.indexOf(i)));
+    if (falta.length) { erroLoja = `Falta marcar ${n(falta.length, 'item', 'itens')}.`; return desenhar({ foco: `#s${p.itens.indexOf(falta[0])}` }); }
+    p.etapa = 'pronto'; desenhar({ foco: '#loja h2' });
+  },
 };
 
 document.addEventListener('click', (e) => {
@@ -228,6 +260,7 @@ document.addEventListener('input', (e) => {
   else if (id === 'nome') meu().familia = value;
   else if (id === 'busca') { S.busca = value; $('#linhas').innerHTML = cabeca + linhasPreco(); }
   else if (d.preco) { const p = pedido(S.aberto); const i = p.itens[d.preco]; i[d.o] = centavos(value); $(`[data-linha="${d.preco}"]`).classList.toggle('sem', !i.falta && preco(i, 'eco') === null); $('#somas').innerHTML = somas(p); }
+  else if (d.nova) S.nova[d.nova] = value;
   else if (d.tabela) S.precos[d.tabela][d.o] = centavos(value);
   else return;
   guardar();
@@ -237,7 +270,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.
 function comecar(salvo) {
   let base = salvo?.pedidos ? salvo : null;
   if (!base) { try { base = JSON.parse(localStorage.getItem(CHAVE)); } catch { /* começa do zero */ } }
-  S = base?.pedidos && base.precos ? base : inicial();
+  S = base?.pedidos && base.precos && base.escolas ? base : inicial();
   desenhar();
 }
 const quente = window.claude?.hot;

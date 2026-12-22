@@ -232,6 +232,11 @@ export function lerListas(texto) {
   return { listas, erros };
 }
 /** O caminho de volta: serve de cópia de segurança e para levar as listas a outra loja. */
+/** A linha da lista diz o mesmo que o nome e a quantidade que já estão na tela? Então não precisa aparecer. */
+export function linhaRepetida({ linha, nome, qtd }) {
+  const palavras = (s) => (normal(s).match(/[a-z0-9]+/g) ?? []).map((w) => w.replace(/s$/, '')).join(' ');
+  return palavras(linha) === palavras(`${qtd} ${nome}`) || (qtd === 1 && palavras(linha) === palavras(nome));
+}
 /** Berçário, maternal, infantil, fundamental e médio, nessa ordem. Dentro de cada etapa vale o número. */
 export function ordemDaTurma(turma) {
   const t = normal(turma);

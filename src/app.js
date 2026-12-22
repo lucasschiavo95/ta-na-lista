@@ -27,7 +27,7 @@ const ASSETS = {
   '/fonts/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
   '/fonts/kalam.woff2': ['public/fonts/kalam.woff2', 'font/woff2'],
   '/exemplo/app.js': ['demo/app.js', JS],
-  '/exemplo/logica.js': ['demo/logica.js', JS],
+  '/exemplo/logica.js': ['src/logica.js', JS],
 };
 for (const [url, [path, type]] of Object.entries(ASSETS)) ASSETS[url] = { type, body: ler(path) };
 const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg">');
