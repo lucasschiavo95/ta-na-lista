@@ -81,3 +81,27 @@ test('prévia do link no WhatsApp, só com endereço definido e nunca em pedido 
   const r = await a.visita.get('/cartao.png'); assert.equal(r.headers.get('content-type'), 'image/png'); assert.ok((await r.arrayBuffer()).byteLength < 300_000);
   a.close(); const b = await subir(); assert.doesNotMatch(await b.visita.texto('/'), /og:/); b.close();
 });
+
+test('um formulário só: a lista digitada entra pela mesma tela da foto', async () => {
+  const a = await subir({ leitor: async () => ({ itens: [], uso: { entrada: 0, saida: 0 } }) }); const ana = await a.loja();
+  const f = foto('A', '1º ano', null); f.set('itens', '2 cadernos\n1 cola'); f.append('fotos', new Blob([]), '');
+  const r = await ana.post('/listas/foto', f); assert.equal(a.db.listas(ana.id)[0].itens.length, 2); assert.equal(r.headers.get('location'), `/listas/${a.db.listas(ana.id)[0].id}`); assert.equal(a.db.loja(ana.id).leituras, 0);
+  const g = foto('B', '1º ano'); g.set('itens', '1 cola'); const t = await (await ana.post('/listas/foto', g)).text(); assert.match(t, /Os dois juntos, não/); assert.match(t, />1 cola</, 'o que foi digitado não se perde'); assert.equal(a.db.listas(ana.id).length, 1);
+  a.close();
+});
+
+test('turmas na ordem da escola, do maternal ao médio', async () => {
+  const a = await subir(); const ana = await a.loja();
+  await ana.post('/listas', { varias: ['1ª série do Médio', '10º ano', '9º ano', '1º ano', 'Maternal II', 'Pré II', 'Infantil 4', 'Berçário'].map((t) => `# A | ${t}\n1 cola`).join('\n') });
+  assert.deepEqual(a.db.listas(ana.id).map((l) => l.turma), ['Berçário', 'Maternal II', 'Infantil 4', 'Pré II', '1º ano', '9º ano', '10º ano', '1ª série do Médio']); a.close();
+});
+
+test('orçar: o que falta preço vem primeiro, sem trocar o preço de item', async () => {
+  const a = await subir(); const ana = await a.loja();
+  await ana.post('/precos', { 'eco:tesoura': '5', 'comp:tesoura': '' });
+  const id = await a.pedir(ana.slug, '1 tesoura\n1 globo terrestre\n1 tesoura sem ponta infantil azul\n1 ábaco');
+  const t = await ana.texto(`/painel/p/${id}`); const nomes = [...t.matchAll(/data-item><span><strong>1 × ([^<]+)/g)].map((m) => m[1]);
+  const campos = [...t.matchAll(/name="eco(\d+)"/g)].map((m) => Number(m[1])); const { itens } = a.db.pedido(id);
+  assert.deepEqual(nomes, campos.map((x) => itens[x].nome), 'cada campo pertence ao item ao lado'); assert.match(t, /Falta o preço de/); assert.ok(itens[campos.at(-1)].codigo === 'tesoura');
+  a.close();
+});

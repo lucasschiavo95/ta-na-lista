@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CATALOGO, normal } from './logica.js';
+import { CATALOGO, normal, ordemDaTurma } from './logica.js';
 
 export const DAY = 86_400_000;
 export const ENVIOS_TESTE = 3;
@@ -133,7 +133,7 @@ export function openDb(path) {
 
     /** As listas prontas das escolas, na ordem em que a família procura. */
     listas: (lojaId) => all('select * from listas where loja_id=?', lojaId).map(abrir)
-      .sort((a, b) => a.escola.localeCompare(b.escola, 'pt-BR') || a.turma.localeCompare(b.turma, 'pt-BR', { numeric: true })),
+      .sort((a, b) => a.escola.localeCompare(b.escola, 'pt-BR') || ordemDaTurma(a.turma) - ordemDaTurma(b.turma) || a.turma.localeCompare(b.turma, 'pt-BR', { numeric: true })),
     lista: (lojaId, id) => abrir(one('select * from listas where loja_id=? and id=?', lojaId, id)),
     /** A mesma escola e turma substitui a lista anterior. Devolve o id da última. */
     guardarListas: (lojaId, novas) => transaction(() => {

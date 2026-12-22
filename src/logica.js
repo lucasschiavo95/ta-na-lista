@@ -232,6 +232,12 @@ export function lerListas(texto) {
   return { listas, erros };
 }
 /** O caminho de volta: serve de cópia de segurança e para levar as listas a outra loja. */
+/** Berçário, maternal, infantil, fundamental e médio, nessa ordem. Dentro de cada etapa vale o número. */
+export function ordemDaTurma(turma) {
+  const t = normal(turma);
+  if (/medio|\bem\b/.test(t) || (/serie/.test(t) && !/fund|\bef\b/.test(t))) return 4;
+  return /bercario|creche/.test(t) ? 0 : /maternal/.test(t) ? 1 : /infantil|jardim|\bpre\b|\bgrupo\b|\bg ?\d/.test(t) ? 2 : 3;
+}
 export const escreverListas = (listas) => listas.map((l) => `# ${l.escola} | ${l.turma}\n${l.itens.map((i) => `${i.qtd} ${i.nome.replace(/[;\n]/g, ',')}`).join('\n')}`).join('\n\n');
 
 /** A resposta da IA é um dado de fora: só passa o que tem o formato certo. */

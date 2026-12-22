@@ -22,6 +22,35 @@ for (const f of $$('form[method=post]')) f.addEventListener('submit', (e) => set
 }));
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
+for (const r of $$('[data-ver]')) {
+  r.hidden = false;
+  r.addEventListener('change', (e) => { $(`#${r.dataset.ver}`).type = e.target.checked ? 'text' : 'password'; });
+}
+// Preço digitado e não salvo: o navegador pergunta antes de sair da página.
+for (const f of $$('[data-avisar]')) {
+  let mexeu = false;
+  f.addEventListener('input', (e) => { mexeu ||= Boolean(e.target.name); });
+  f.addEventListener('submit', () => { mexeu = false; });
+  addEventListener('beforeunload', (e) => { if (mexeu) e.preventDefault(); });
+}
+
+/* Papelaria: cada item separado fica salvo na hora, porque alguém sempre chama no balcão. */
+const separar = $('[data-separar]');
+if (separar) {
+  const [salvo, guardar] = [$('[data-salvo]'), $('button[value=salvar]', separar)];
+  let fila = Promise.resolve();
+  const salvar = async () => {
+    const dados = new URLSearchParams(new FormData(separar)); dados.set('acao', 'salvar');
+    let ok = false;
+    try {
+      const r = await fetch(separar.getAttribute('action'), { method: 'POST', body: dados, headers: { accept: 'application/json' }, redirect: 'manual', keepalive: true });
+      ok = r.ok && (await r.json()).salvo;
+    } catch { /* sem internet: o botão Salvar continua na tela */ }
+    salvo.textContent = ok ? 'Salvo.' : 'Não salvou. Toque em Salvar.'; guardar.hidden = ok;
+  };
+  separar.addEventListener('change', () => { $('[data-feitos]').textContent = $$('input:checked', separar).length; fila = fila.then(salvar); });
+}
+
 /* Espera uma etapa mudar: leitura da foto, orçamento ou Pix. */
 const espera = $('[data-aguardar]');
 if (espera) {
@@ -78,7 +107,7 @@ if (orcamento) {
   const somar = () => {
     let total = 0;
     for (const li of $$('[data-qtd]', orcamento)) total += Number(li.dataset.qtd) * Number($('[data-unico]', li)?.dataset.unico ?? $('input:checked', li).dataset.preco);
-    $('span:last-child', linha).textContent = reais(total);
+    $('strong', linha).textContent = reais(total);
     linha.hidden = false;
     const marcados = $$('input[type=radio]:checked', orcamento);
     for (const b of $$('[data-todos]', orcamento)) b.setAttribute('aria-pressed', marcados.every((r) => r.value === b.dataset.todos));

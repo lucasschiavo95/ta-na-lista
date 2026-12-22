@@ -39,7 +39,7 @@ O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito p
 1. Em `/admin`, abra "Montar uma papelaria nova" e crie a conta com os dados dela.
 2. Toque em "Montar a loja". Você entra na conta dela por um dia.
 3. Em **Plano**, gere a cobrança para ela pagar na hora.
-4. Em **Listas**, escreva a escola e a turma e mande a foto ou o PDF. Pode mandar a próxima enquanto a anterior é lida. Confira cada uma com a foto do lado. Se já tiver o texto, cole várias de uma vez neste formato:
+4. Em **Listas**, abra "Cadastrar uma lista", escreva a escola e a turma e mande a foto ou o PDF, ou digite os itens. Pode mandar a próxima enquanto a anterior é lida. Confira cada uma com a foto do lado. Se já tiver o texto, cole várias de uma vez neste formato:
 
 ```text
 # Colégio Exemplo | 4º ano

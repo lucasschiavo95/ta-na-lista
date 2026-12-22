@@ -57,7 +57,7 @@ test('percurso completo no celular e telas no computador', async () => {
   await familia.click('[data-todos=comp]'); assert.match(await familia.textContent('[data-total]'), /210,50/); assert.equal(await familia.getAttribute('[data-todos=comp]', 'aria-pressed'), 'true');
   await familia.check('[name=opcao1][value=eco]'); assert.match(await familia.textContent('[data-total]'), /180,50/);
   if (FOTOS) { await familia.evaluate(() => scrollTo(0, 0)); await familia.screenshot({ path: `${FOTOS}/s-orcamento.png` }); }
-  await familia.click('text=Confirmar e mandar separar'); await familia.waitForSelector('text=Pedido confirmado'); assert.match(await familia.textContent('main'), /180,50/); await ver(familia, 'confirmado');
+  await familia.click('text=Confirmar pedido'); await familia.waitForSelector('text=Pedido confirmado'); assert.match(await familia.textContent('main'), /180,50/); await ver(familia, 'confirmado');
 
   await loja.goto(`${a.base}/painel`); await loja.click('text=Carla'); await loja.waitForSelector('text=Separar para Carla'); await ver(loja, 'separar');
   for (const c of await loja.locator('[name^=sep]').all()) await c.check();
@@ -75,9 +75,9 @@ test('percurso completo no celular e telas no computador', async () => {
   await familia.goto(`${a.base}/l/papelaria-girassol`); await ver(familia, 'escolher-escola'); await familia.selectOption('#lista', { label: '4º ano, Colégio Modelo' }); await familia.click('text=Abrir a lista'); await familia.waitForSelector('text=Colégio Modelo, 4º ano');
   await familia.fill('#familia', 'Dora'); await familia.fill('#whatsapp', '11955550103'); await familia.click('text=Pedir orçamento'); await familia.waitForSelector('text=Seu orçamento ficou pronto'); assert.match(await familia.textContent('[data-total]'), /92,60/); await ver(familia, 'na-hora');
   // A papelaria cadastra outra turma por foto, confere com a imagem do lado e completa os preços de uma vez.
-  await loja.goto(`${a.base}/listas`); await loja.fill('#escola-foto', 'Colégio Modelo'); await loja.fill('#turma-foto', '5º ano'); await loja.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await loja.click('text=Ler a lista');
-  await loja.waitForSelector('text=Fotos em leitura'); await ver(loja, 'foto-lendo'); segurar(); await a.fila.vazia(); await loja.goto(`${a.base}/listas`); assert.equal(await loja.inputValue('#escola-foto'), ''); await loja.click('text=5º ano'); await loja.waitForSelector('text=Lista original'); await ver(loja, 'lista-foto');
-  await loja.goto(`${a.base}/listas`); await loja.fill('#escola', 'Escola Azul'); await loja.fill('#turma', '1º ano'); await loja.fill('#itens', '1 ábaco\n1 lupa'); await loja.click('button:text-is("Cadastrar")'); await loja.goto(`${a.base}/listas/precos`); await loja.click('text=Pedir os preços pelo WhatsApp'); await ver(loja, 'faltam');
+  await loja.goto(`${a.base}/listas`); await loja.click('text=Cadastrar uma lista'); await loja.fill('#escola', 'Colégio Modelo'); await loja.fill('#turma', '5º ano'); await loja.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await loja.click('button:text-is("Cadastrar lista")');
+  await loja.waitForSelector('text=Fotos em leitura'); await ver(loja, 'foto-lendo'); segurar(); await a.fila.vazia(); await loja.goto(`${a.base}/listas`); assert.equal(await loja.inputValue('#escola'), ''); await loja.click('text=5º ano'); await loja.waitForSelector('text=Lista original'); await ver(loja, 'lista-foto');
+  await loja.goto(`${a.base}/listas`); await loja.click('text=Cadastrar uma lista'); await loja.fill('#escola', 'Escola Azul'); await loja.fill('#turma', '1º ano'); await loja.fill('#itens', '1 ábaco\n1 lupa'); await loja.click('button:text-is("Cadastrar lista")'); await loja.goto(`${a.base}/listas/precos`); await loja.click('text=Pedir os preços pelo WhatsApp'); await ver(loja, 'faltam');
   // Lista nova enquanto o painel está aberto; telas largas, estreitas e escuras.
   const cookies = await cel.cookies();
   const pc = await navegador.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, ...livre }); await pc.addCookies(cookies);

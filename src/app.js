@@ -382,6 +382,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         falta = orcaveis(q).filter((i) => !i.separado).length;
         if (pronto && !falta) q.etapa = 'pronto';
       });
+      if ((req.headers.accept ?? '').includes('application/json')) return json({ salvo: Boolean(p) });
       if (p && pronto && falta) return telaLoja(req, loja, p, `Falta marcar ${falta === 1 ? '1 item' : `${falta} itens`}.`, 400);
       return ir(pronto ? `/painel/p/${id}` : '/painel');
     }],
@@ -409,9 +410,15 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['POST', /^\/listas\/foto$/, async (req) => {
       const loja = exigirLoja(req); limite(`foto:${loja.id}`, 200); const form = await envio(req);
       const [escola, turma] = ['escola', 'turma'].map((k) => umaLinha(String(form.get(k) ?? '')).replace(/[|#\s]+/g, ' ').trim().slice(0, 80));
-      const de = (erro) => telaListas(loja, { erros: [erro], v: { escola, turma } }, 400);
+      const itens = String(form.get('itens') ?? '').slice(0, 6000); const temFoto = form.getAll('fotos').some((f) => f.size);
+      const de = (erro) => telaListas(loja, { erros: [erro], v: { escola, turma, itens } }, 400);
       if (!escola || !turma) return de('Escreva a escola e a turma.');
       if (db.listas(loja.id).length >= MAX_LISTAS) return de('Listas demais. Apague as antigas.');
+      if (itens.trim() && temFoto) return de('Mande a foto ou digite os itens. Os dois juntos, não.');
+      if (itens.trim()) {
+        const digitados = lerTexto(itens).slice(0, MAX_ITENS);
+        return digitados.length ? ir(`/listas/${guardarListas(loja, [{ escola, turma, itens: limpar(digitados) }])}`) : de('Não achamos nenhum item. Escreva um por linha.');
+      }
       const { erro, arquivos } = await receberFotos(form, loja);
       if (erro) return de(erro);
       lerNaFila(db.criarPedido(loja.id, { arquivos, origem: `#${escola}|${turma}` }), loja.id);
