@@ -1,5 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CATALOGO, normal } from './logica.js';
 
 export const DAY = 86_400_000;
@@ -81,8 +84,13 @@ export function openDb(path) {
   run(`update lojas set leituras = max(0, leituras - (select count(*) from pedidos where loja_id=lojas.id and etapa='lendo'))`);
   run(`update pedidos set etapa='erro', erro='A leitura foi interrompida. Tente de novo.' where etapa='lendo'`);
 
-  return {
+  const api = {
     close: () => db.close(),
+    /** Uma cópia inteira e coerente do banco, mesmo com o serviço em uso. */
+    copia() {
+      const pasta = mkdtempSync(join(tmpdir(), 'copia-'));
+      try { const f = join(pasta, 'copia.db'); run('vacuum into ?', f); return readFileSync(f); } finally { rmSync(pasta, { recursive: true }); }
+    },
 
     /** Devolve null se o e-mail já tem conta. */
     criarLoja({ nome, email, senha, whatsapp, endereco, montagem = 0 }) {
@@ -138,6 +146,15 @@ export function openDb(path) {
       }
       return id;
     }),
+    /** Listas de escola em leitura: rascunhos com a origem "#Escola|Turma". Lidas, passam a "#id da lista" e guardam a foto por uns dias, para conferir. */
+    leiturasDeLista: (lojaId) => all(`select id, etapa, erro, tentativas, substr(origem, 2) nome from pedidos where loja_id=? and origem like '#%' and etapa in ('lendo','erro') order by rowid`, lojaId),
+    listaLida: (id, itens) => {
+      const p = abrir(one(`select * from pedidos where id=? and etapa='lendo'`, id));
+      if (!p) return;
+      const [escola, turma] = p.origem.slice(1).split('|');
+      run(`update pedidos set etapa='guardada', origem=? where id=?`, `#${api.guardarListas(p.loja_id, [{ escola, turma, itens }])}`, id);
+    },
+    fotoDaLista: (lojaId, listaId) => one(`select id from pedidos where loja_id=? and origem=? and etapa='guardada' order by rowid desc limit 1`, lojaId, `#${listaId}`),
     mudarLista: (lojaId, id, itens) => run('update listas set itens=? where loja_id=? and id=?', JSON.stringify(itens), lojaId, id),
     apagarLista: (lojaId, id) => run('delete from listas where loja_id=? and id=?', lojaId, id),
 
@@ -199,4 +216,5 @@ export function openDb(path) {
       run('delete from pedidos where criado_em<?', agora - GUARDAR_DIAS * DAY);
     },
   };
+  return api;
 }

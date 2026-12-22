@@ -39,7 +39,7 @@ O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito p
 1. Em `/admin`, abra "Montar uma papelaria nova" e crie a conta com os dados dela.
 2. Toque em "Montar a loja". Você entra na conta dela por um dia.
 3. Em **Plano**, gere a cobrança para ela pagar na hora.
-4. Em **Listas**, cole as listas. Várias de uma vez, neste formato:
+4. Em **Listas**, escreva a escola e a turma e mande a foto ou o PDF. Pode mandar a próxima enquanto a anterior é lida. Confira cada uma com a foto do lado. Se já tiver o texto, cole várias de uma vez neste formato:
 
 ```text
 # Colégio Exemplo | 4º ano
@@ -50,7 +50,7 @@ O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito p
 3 cadernos universitários 96 folhas
 ```
 
-5. Em **Preços**, cole a planilha dela. Em cada lista, complete o que ficou sem preço.
+5. Em **Preços**, cole a planilha dela. Depois, em Listas, toque em "Preencher todos de uma vez". A tela mostra só o que falta e tem uma mensagem pronta para pedir os preços pelo WhatsApp. A resposta pode ser colada em Preços.
 6. Em **Divulgar**, imprima o cartaz.
 7. Volte ao `/admin`, crie o link de senha e envie para a papelaria. Quando ela cria a senha, o seu acesso termina.
 
@@ -60,7 +60,7 @@ A papelaria decide se liga a **resposta na hora**. Ela só vale para listas de e
 
 - `/admin` mostra papelarias, pagamentos, pedidos e gasto de leitura.
 - Se alguém esquecer a senha, crie o link em `/admin` e envie **só para o e-mail da conta**.
-- Os dados ficam em um arquivo só, no volume `/data`. Faça cópias dele.
+- Os dados ficam em um arquivo só, no volume `/data`. Baixe uma cópia em `/admin` toda semana e antes de atualizar. Ela tem dados de famílias e lojas: guarde em lugar seguro e apague as antigas.
 - Para devolver um pagamento, use o painel da Stripe ou da AbacatePay.
 
 ## Limites

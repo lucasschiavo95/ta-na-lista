@@ -13,7 +13,7 @@ export const daOpcao = (i) => i.opcao ?? 'eco';
 export const vencido = (p, agora = Date.now()) => p.etapa === 'enviado' && p.enviado_em + VALIDADE_DIAS * DAY < agora;
 
 const marca = html`<span class="borracha"><span><b>Tá na</b></span><span><b>Lista</b></span></span>`;
-function pagina({ config, loja, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu }) {
+function pagina({ config, loja, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa }) {
   return html`<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -21,6 +21,7 @@ function pagina({ config, loja, lado = 'neutro', titulo, descricao, noindex = tr
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${titulo}</title>
 ${descricao && html`<meta name="description" content="${descricao}">`}${noindex && html`<meta name="robots" content="noindex">`}
+${previa && config.publicUrl && html`<meta property="og:type" content="website"><meta property="og:site_name" content="Tá na Lista"><meta property="og:title" content="${previa}"><meta property="og:description" content="${descricao}"><meta property="og:image" content="${config.publicUrl}/cartao.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">`}
 ${atualizar && html`<noscript><meta http-equiv="refresh" content="8"></noscript>`}
 <link rel="icon" href="/icone.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/fontes.css">
@@ -47,7 +48,7 @@ const caderno = (titulo, linhas) => html`<div class="caderno"><b>${titulo}</b><b
 
 /* ---------- Página para papelarias ---------- */
 export const inicio = ({ config }) => pagina({
-  config, noindex: false, titulo: 'Tá na Lista: orçamento de lista escolar para papelarias',
+  config, noindex: false, previa: 'Tá na Lista, para papelarias', titulo: 'Tá na Lista: orçamento de lista escolar para papelarias',
   descricao: 'Sua papelaria com as listas das escolas do bairro já cadastradas e com preço. A família escolhe a escola e recebe o orçamento.',
   corpo: html`<section class="capa"><div class="meia vermelha"><div>
 <h1>As listas das escolas do seu bairro, já com os seus preços</h1>
@@ -75,7 +76,8 @@ const daLoja = (loja) => html`<p class="quem">${loja.nome}</p>`;
 
 const porEscola = (listas) => [...Map.groupBy(listas, (l) => l.escola)];
 export const mandarLista = ({ config, loja, listas = [], podeFoto, erro, texto = '' }) => familiar({
-  config, titulo: `Mande a sua lista | ${loja.nome}`,
+  config, titulo: `Mande a sua lista | ${loja.nome}`, previa: `Lista de material na ${loja.nome}`,
+  descricao: `${listas.length ? 'Escolha a escola e a turma' : 'Mande a foto da lista'}, marque o que já tem em casa e receba o orçamento.`,
   corpo: html`${daLoja(loja)}${topo(listas.length ? 'Escolha a escola e peça o orçamento' : 'Mande a lista da escola e receba o orçamento pronto')}${alerta(erro)}
 ${listas.length > 0 && html`<form class="folha" method="post" action="/l/${loja.slug}/lista"><h2><label for="lista">Escola e turma</label></h2><select id="lista" name="lista" required><option value="">Escolha na lista</option>${porEscola(listas).map(([escola, turmas]) => html`<optgroup label="${escola}">${turmas.map((l) => html`<option value="${l.id}">${l.turma}, ${escola}</option>`)}</optgroup>`)}</select><button class="cheio">Abrir a lista</button></form><h2 class="outra">Não achou a sua? Mande para a gente</h2>`}
 ${podeFoto ? html`<form class="folha" method="post" action="/l/${loja.slug}" enctype="multipart/form-data" data-enviando="Enviando a foto">
@@ -183,24 +185,35 @@ ${!p.origem && html`<details class="folha"><summary>Guardar como lista de escola
 }
 
 const faltaPreco = (l) => l.itens.filter((i) => preco(i, 'eco') === null).length;
-export function listas({ config, loja, listas: todas, erros = [], salvas = 0, v = {} }) {
-  const prontas = todas.filter((l) => !faltaPreco(l)).length;
+export const assinaturaDeLeituras = (leituras) => leituras.map((l) => `${l.id.slice(0, 6)}${l.etapa}${l.tentativas}`).join('.');
+export function listas({ config, loja, listas: todas, leituras = [], podeFoto, erros = [], salvas = 0, v = {} }) {
+  const prontas = todas.filter((l) => !faltaPreco(l)).length; const sem = todas.length - prontas;
   return deLoja({
     config, loja, menu: '/listas', titulo: 'Listas das escolas | Tá na Lista',
     corpo: html`${topo('Listas das escolas', todas.length ? `${n(todas.length, 'lista cadastrada', 'listas cadastradas')}, ${prontas} com todos os preços.` : 'Cadastre a lista uma vez. Depois, a família só escolhe a escola e a turma.')}
 ${erros.length > 0 && html`<div class="aviso" role="alert"><p>${salvas > 0 && `${n(salvas, 'lista foi salva', 'listas foram salvas')}. `}Confira:</p><ul class="simples">${erros.slice(0, 8).map((e) => html`<li>${e}</li>`)}</ul></div>`}
+${leituras.length > 0 && html`<p class="aviso novidade" data-novidades="/listas/novidades" data-atual="${assinaturaDeLeituras(leituras)}" data-titulo="Lista lida" role="status" hidden>Uma leitura terminou. <a href="/listas">Atualizar as listas</a></p>
+<div class="folha"><h2>Fotos em leitura</h2><ul class="simples leituras">${leituras.map((l) => html`<li><strong>${l.nome.replace('|', ', ')}</strong><p>${l.etapa === 'lendo' ? 'Lendo. Pode mandar a próxima.' : l.erro}</p>${l.etapa === 'erro' && html`<div class="acoes">${l.tentativas < 3 && html`<form method="post" action="/p/${l.id}/reler"><button class="claro">Tentar de novo</button></form>`}<form method="post" action="/p/${l.id}/apagar"><button class="fino">Descartar</button></form></div>`}</li>`)}</ul></div>`}
+${sem > 0 && html`<p class="aviso">${n(sem, 'lista tem item sem preço', 'listas têm itens sem preço')}. <a href="/listas/precos">Preencher todos de uma vez</a></p>`}
 ${todas.length > 0 && html`<div class="folha">${porEscola(todas).map(([escola, turmas]) => html`<h2>${escola}</h2><ul class="pedidos">${turmas.map((l) => html`<li><a href="/listas/${l.id}"><span>${l.turma}<small>${n(l.itens.length, 'item', 'itens')}</small></span><strong>${faltaPreco(l) ? `${faltaPreco(l)} sem preço` : 'Pronta'}</strong></a></li>`)}</ul>`)}</div>
 <form class="folha" method="post" action="/listas/na-hora"><h2>Resposta na hora</h2><label class="chave"><input type="checkbox" name="na_hora" value="1" ${loja.na_hora ? 'checked' : ''}> Enviar o orçamento sozinho quando a lista estiver pronta</label><p class="nota">Vale só para listas de escola com todos os preços. Os preços enviados valem por ${VALIDADE_DIAS} dias: ligue apenas se a tabela e o estoque estiverem em dia.</p><button class="claro">Salvar</button></form>`}
-<form class="folha" method="post" action="/listas"><h2>Cadastrar uma lista</h2><div class="corrige">${campo('escola', 'Escola', { max: 80, value: v.escola })}${campo('turma', 'Turma', { max: 80, value: v.turma })}</div><div class="campo"><label for="itens">Itens</label><p class="nota" id="itens-dica">Um por linha, com a quantidade na frente.</p><textarea id="itens" name="itens" rows="7" maxlength="6000" required aria-describedby="itens-dica">${v.itens ?? ''}</textarea></div><button>Cadastrar</button></form>
+${podeFoto && html`<form class="folha" method="post" action="/listas/foto" enctype="multipart/form-data" data-enviando="Enviando a foto"><h2>Cadastrar por foto</h2><div class="corrige"><div class="campo"><label for="escola-foto">Escola</label><input type="text" id="escola-foto" name="escola" value="${v.escola ?? ''}" maxlength="80" required autocomplete="off"></div><div class="campo"><label for="turma-foto">Turma</label><input type="text" id="turma-foto" name="turma" value="${v.itens === undefined ? v.turma ?? '' : ''}" maxlength="80" required autocomplete="off"></div></div><div class="campo"><label for="fotos">Foto ou PDF</label><p class="nota" id="fotos-dica">Até 4 fotos da mesma lista.</p><input type="file" id="fotos" name="fotos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple required aria-describedby="fotos-dica"></div><button>Ler a lista</button></form>`}
+<form class="folha" method="post" action="/listas"><h2>${podeFoto ? 'Ou digite uma lista' : 'Cadastrar uma lista'}</h2><div class="corrige">${campo('escola', 'Escola', { max: 80, value: v.escola })}${campo('turma', 'Turma', { max: 80, value: v.turma })}</div><div class="campo"><label for="itens">Itens</label><p class="nota" id="itens-dica">Um por linha, com a quantidade na frente.</p><textarea id="itens" name="itens" rows="7" maxlength="6000" required aria-describedby="itens-dica">${v.itens ?? ''}</textarea></div><button>Cadastrar</button></form>
 <details class="folha"><summary>Cadastrar várias de uma vez</summary><form method="post" action="/listas"><label for="varias">Listas</label><p class="nota" id="varias-dica">Comece cada lista com uma linha assim: # Escola | Turma. A mesma escola e turma substitui a anterior.</p><textarea id="varias" name="varias" rows="8" required aria-describedby="varias-dica" placeholder="# Colégio Exemplo | 4º ano&#10;2 cadernos universitários&#10;1 tesoura sem ponta"></textarea><button>Cadastrar listas</button></form></details>
 ${todas.length > 0 && html`<details class="folha"><summary>Copiar todas as listas</summary><p class="nota">Sem os preços. Guarde como cópia de segurança.</p>${copiar(escreverListas(todas), 'Copiar', 'Listas em texto')}</details>`}`,
   });
 }
-export const umaLista = ({ config, loja, l, precos, salvo }) => {
+export const precosQueFaltam = ({ config, loja, faltam }) => deLoja({
+  config, loja, menu: '/listas', titulo: 'Preços que faltam | Tá na Lista',
+  corpo: html`<p><a class="volta" href="/listas">Voltar às listas</a></p>${topo('Preços que faltam', faltam.length ? `${n(faltam.length, 'item', 'itens')}, começando pelos que aparecem em mais listas. Pode salvar pela metade e continuar depois.` : 'Todas as listas têm todos os preços.')}
+${faltam.length > 0 && html`<form class="folha" method="post" action="/listas/precos">${cabeca}${faltam.map((i) => html`<div class="precos"><span><strong>${i.nome}</strong><small>${n(i.listas, 'lista', 'listas')}</small></span>${doisPrecos(i.nome, { eco: null, comp: null }, `:${i.codigo}`)}</div>`)}<div class="acoes fixo"><button>Salvar preços</button></div></form>
+<details class="folha"><summary>Pedir os preços pelo WhatsApp</summary><p class="nota">Mande para quem sabe os preços. Depois, cole a resposta em Preços, Colar de uma planilha.</p>${copiar(`Pode completar com o preço econômico e o completo? Exemplo, Estojo: 14,90 / 49,90\n${faltam.map((i) => `${i.nome}:`).join('\n')}`, 'Copiar mensagem', 'Mensagem')}</details>`}`,
+});
+export const umaLista = ({ config, loja, l, foto, precos, salvo }) => {
   const falta = faltaPreco(l);
   return deLoja({
-    config, loja, menu: '/listas', titulo: `${l.turma}, ${l.escola} | Tá na Lista`,
-    corpo: html`<p><a class="volta" href="/listas">Voltar às listas</a></p>${topo(`${l.turma}, ${l.escola}`, falta ? `${n(falta, 'item está', 'itens estão')} sem preço. O preço digitado aqui vale para todas as listas.` : 'Todos os itens têm preço.')}${salvo && html`<p class="aviso" role="status">Lista salva.</p>`}
+    config, loja, menu: '/listas', larga: Boolean(foto), titulo: `${l.turma}, ${l.escola} | Tá na Lista`,
+    corpo: html`<p><a class="volta" href="/listas">Voltar às listas</a></p>${topo(`${l.turma}, ${l.escola}`, falta ? `${n(falta, 'item está', 'itens estão')} sem preço. O preço digitado aqui vale para todas as listas.` : 'Todos os itens têm preço.')}${salvo && html`<p class="aviso" role="status">Lista salva.</p>`}${foto && arquivosDe(foto, foto.arquivos)}
 <form class="folha" method="post" action="/listas/${l.id}" data-montar>${cabeca}${l.itens.map((i, x) => html`<div class="precos ${preco(i, 'eco') === null && 'sem'}" data-item><span><strong>${i.qtd} × ${i.nome}</strong><small>Na lista: ${i.linha}</small></span>${doisPrecos(i.nome, i, x)}
 <div class="ajustes"><label><input type="checkbox" name="falta${x}" value="1"> Tirar da lista</label><details><summary>Corrigir item</summary><div class="corrige"><label>Produto<input type="text" name="nome${x}" value="${i.nome}" maxlength="120" list="produtos" autocomplete="off"></label><label>Quantidade<input type="number" name="qtd${x}" value="${i.qtd}" min="1" max="999" inputmode="numeric"></label></div></details></div></div>`)}
 <datalist id="produtos">${Object.values(precos).map((v) => html`<option value="${v.nome}"></option>`)}</datalist><div class="duas totais" data-totais hidden><p>Econômico<strong></strong></p><p>Completo<strong></strong></p></div>
@@ -273,6 +286,7 @@ export const recado = ({ config, titulo, texto, codigo, volta = '/', rotulo = 'I
 export const admin = ({ config, lojas, receita, erro, v = {} }) => simples({
   config, titulo: 'Administração | Tá na Lista',
   corpo: html`<h1>Papelarias</h1><p>${n(lojas.length, 'conta', 'contas')}, ${lojas.filter((l) => pago(l)).length} com plano ativo. ${n(receita.n, 'pagamento', 'pagamentos')}, ${reais(receita.total)} antes de taxas.</p>
+<p><a href="/admin/copia" download>Baixar uma cópia dos dados</a></p>
 ${alerta(erro)}<details ${erro ? 'open' : ''}><summary>Montar uma papelaria nova</summary><p class="nota">Use quando a papelaria contratar. Você cadastra as listas e os preços e, no fim, manda o link para a papelaria criar a senha. A partir daí, o seu acesso acaba.</p><form method="post" action="/admin/nova">${campo('nome', 'Nome da papelaria', { value: v.nome, max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: v.whatsapp, type: 'tel', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: v.endereco, opcional: true, max: 160 })}${campo('email', 'E-mail de quem cuida da papelaria', { value: v.email, type: 'email' })}<button>Criar conta</button></form></details>
 <ul class="contas">${lojas.map((l) => html`<li><h2>${l.nome}</h2><p>${situacao(l)} ${n(l.pedidos, 'pedido recebido', 'pedidos recebidos')}, ${n(l.confirmados, 'confirmado', 'confirmados')}. ${n(l.listas, 'lista de escola', 'listas de escolas')}.</p><p>Leitura de fotos: ${n(l.leituras, 'leitura', 'leituras')}, ${n(l.tokens_entrada, 'token', 'tokens')} de entrada e ${l.tokens_saida.toLocaleString('pt-BR')} de saída.</p><p>${l.email}<br>${fone(l.whatsapp)}<br>Criada em ${dia(l.criado_em)}</p><div class="acoes">${l.montagem ? html`<form method="post" action="/admin/${l.id}/montar"><button>Montar a loja ${l.nome}</button></form>` : ''}<form method="post" action="/admin/${l.id}/redefinir"><button class="claro">Criar link de senha para ${l.nome}</button></form></div></li>`)}</ul>`,
 });

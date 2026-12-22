@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import axe from 'axe-core';
-import { ADMIN, subir } from './_apoio.mjs';
+import { ADMIN, PNG, subir } from './_apoio.mjs';
 
 const FOTOS = process.env.FOTOS; // pasta para guardar imagens das telas
 test('percurso completo no celular e telas no computador', async () => {
@@ -74,6 +74,10 @@ test('percurso completo no celular e telas no computador', async () => {
   await loja.click('text=Voltar às listas'); await loja.check('[name=na_hora]'); await loja.click('.chave ~ button'); await ver(loja, 'listas'); assert.ok(await loja.isChecked('[name=na_hora]'));
   await familia.goto(`${a.base}/l/papelaria-girassol`); await ver(familia, 'escolher-escola'); await familia.selectOption('#lista', { label: '4º ano, Colégio Modelo' }); await familia.click('text=Abrir a lista'); await familia.waitForSelector('text=Colégio Modelo, 4º ano');
   await familia.fill('#familia', 'Dora'); await familia.fill('#whatsapp', '11955550103'); await familia.click('text=Pedir orçamento'); await familia.waitForSelector('text=Seu orçamento ficou pronto'); assert.match(await familia.textContent('[data-total]'), /92,60/); await ver(familia, 'na-hora');
+  // A papelaria cadastra outra turma por foto, confere com a imagem do lado e completa os preços de uma vez.
+  await loja.goto(`${a.base}/listas`); await loja.fill('#escola-foto', 'Colégio Modelo'); await loja.fill('#turma-foto', '5º ano'); await loja.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await loja.click('text=Ler a lista');
+  await loja.waitForSelector('text=Fotos em leitura'); await ver(loja, 'foto-lendo'); segurar(); await a.fila.vazia(); await loja.goto(`${a.base}/listas`); assert.equal(await loja.inputValue('#escola-foto'), ''); await loja.click('text=5º ano'); await loja.waitForSelector('text=Lista original'); await ver(loja, 'lista-foto');
+  await loja.goto(`${a.base}/listas`); await loja.fill('#escola', 'Escola Azul'); await loja.fill('#turma', '1º ano'); await loja.fill('#itens', '1 ábaco\n1 lupa'); await loja.click('button:text-is("Cadastrar")'); await loja.goto(`${a.base}/listas/precos`); await loja.click('text=Pedir os preços pelo WhatsApp'); await ver(loja, 'faltam');
   // Lista nova enquanto o painel está aberto; telas largas, estreitas e escuras.
   const cookies = await cel.cookies();
   const pc = await navegador.newContext({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 2, ...livre }); await pc.addCookies(cookies);
@@ -81,7 +85,7 @@ test('percurso completo no celular e telas no computador', async () => {
   const { id } = await a.mandar('papelaria-girassol', '1 caderno'); await a.visita.post(`/p/${id}/pedir`, { familia: 'Bruno', whatsapp: '11955550102' });
   for (const [ctx, tag] of [[{ viewport: { width: 320, height: 640 } }, 'estreito'], [{ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' }, 'escuro']]) {
     const c = await navegador.newContext({ ...ctx, ...livre }); await c.addCookies(cookies); const p = await abrir(c);
-    for (const u of ['/', '/exemplo/', '/entrar', '/painel', `/painel/p/${id}`, '/precos', '/listas', '/l/papelaria-girassol', `/p/${id}`, '/privacidade', '/termos']) { await p.goto(a.base + u); await ver(p, `${tag}${u.replaceAll('/', '-').slice(0, 14)}`); }
+    for (const u of ['/', '/exemplo/', '/entrar', '/painel', `/painel/p/${id}`, '/precos', '/listas', '/listas/precos', '/l/papelaria-girassol', `/p/${id}`, '/privacidade', '/termos']) { await p.goto(a.base + u); await ver(p, `${tag}${u.replaceAll('/', '-').slice(0, 14)}`); }
     await c.close();
   }
   const adm = await navegador.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: ADMIN, ...livre }); const pa = await abrir(adm); await pa.goto(`${a.base}/admin`); await pa.click('text=Montar uma papelaria nova'); await ver(pa, 'admin');

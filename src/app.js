@@ -23,6 +23,7 @@ const ASSETS = {
   '/app.js': ['public/app.js', JS],
   '/logica.js': ['src/logica.js', JS],
   '/icone.svg': ['public/icone.svg', 'image/svg+xml'],
+  '/cartao.png': ['public/cartao.png', 'image/png'],
   '/fonts/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
   '/fonts/kalam.woff2': ['public/fonts/kalam.woff2', 'font/woff2'],
   '/exemplo/app.js': ['demo/app.js', JS],
@@ -132,6 +133,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       try {
         const { itens, uso } = await leitor(db.arquivosInteiros(id));
         db.somarUso(lojaId, uso);
+        if (itens.length && db.pedido(id)?.origem.startsWith('#')) return void db.listaLida(id, itens.slice(0, MAX_ITENS));
         db.mudar(id, ['lendo'], (p) => Object.assign(p, itens.length ? { etapa: 'revisando', itens, erro: null } : { etapa: 'erro', erro: 'Não encontramos itens de material nessa foto. Mande outra, com a folha inteira e boa luz.' }));
       } catch (err) {
         log.error(`Leitura falhou: ${err.name} ${err.status ?? ''} ${err.mensagem ? err.message : ''}`);
@@ -139,6 +141,22 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         db.mudar(id, ['lendo'], (p) => Object.assign(p, { etapa: 'erro', erro: err.mensagem ?? 'A leitura falhou do nosso lado. Tente de novo ou digite a lista.' }));
       }
     });
+  }
+
+  /** Valida as fotos do formulário e gasta uma leitura. Devolve { erro } ou { arquivos }. */
+  async function receberFotos(form, loja) {
+    const enviados = form.getAll('fotos').filter((f) => f instanceof File && f.size);
+    if (!enviados.length) return { erro: 'Escolha uma foto ou digite a lista.' };
+    if (enviados.length > MAX_ARQUIVOS) return { erro: `Mande até ${MAX_ARQUIVOS} fotos de cada vez.` };
+    const arquivos = [];
+    for (const f of enviados) {
+      const bytes = Buffer.from(await f.arrayBuffer()); const tipo = tipoDeArquivo(bytes);
+      if (!tipo) return { erro: 'Use fotos JPG, PNG ou WebP, ou um PDF.' };
+      if (bytes.length > MAX_ARQUIVO) return { erro: 'Cada arquivo pode ter até 5 MB. Mande uma foto menor.' };
+      arquivos.push({ tipo, bytes });
+    }
+    if (!leitor || fila.tamanho() > 100 || !db.gastarLeitura(loja.id, limiteDeLeituras(loja))) return { erro: 'A leitura de fotos não está disponível agora. Digite a lista.' };
+    return { arquivos };
   }
 
   /* ----- Pagamento ----- */
@@ -200,7 +218,18 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     if (db.listas(loja.id).length + novas.length > MAX_LISTAS) throw new HttpError(400, 'Listas demais', `Cada papelaria pode ter até ${MAX_LISTAS} listas. Apague as antigas.`);
     return db.guardarListas(loja.id, novas);
   }
-  const telaListas = (loja, extra = {}, status = 200) => page(views.listas({ config, loja, listas: db.listas(loja.id).map((l) => ({ ...l, itens: precificar(l.itens, db.precos(loja.id)) })), ...extra }), status);
+  const comFotos = (p) => p && { ...p, arquivos: db.arquivos(p.id) };
+  /** Os itens das listas que ainda não têm preço, uma vez cada, começando pelos que travam mais listas. */
+  function faltandoPreco(lojaId) {
+    const precos = db.precos(lojaId); const vistos = new Map();
+    for (const l of db.listas(lojaId)) for (const codigo of new Set(l.itens.map((i) => i.codigo))) {
+      if ((precos[codigo]?.eco ?? precos[codigo]?.comp ?? null) !== null) continue;
+      const v = vistos.get(codigo) ?? { codigo, nome: precos[codigo]?.nome ?? l.itens.find((i) => i.codigo === codigo).nome, listas: 0 };
+      v.listas++; vistos.set(codigo, v);
+    }
+    return [...vistos.values()].sort((a, b) => b.listas - a.listas);
+  }
+  const telaListas = (loja, extra = {}, status = 200) => page(views.listas({ config, loja, listas: db.listas(loja.id).map((l) => ({ ...l, itens: precificar(l.itens, db.precos(loja.id)) })), leituras: db.leiturasDeLista(loja.id), podeFoto: podeFoto(db.loja(loja.id)), ...extra }), status);
 
   const rotas = [
     ['GET', /^\/$/, () => page(views.inicio({ config }))],
@@ -230,23 +259,13 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         const itens = lerTexto(texto.slice(0, 6000));
         return itens.length ? ir(`/p/${db.criarPedido(loja.id, { itens })}`) : de('Não encontramos itens nessa lista. Escreva um por linha.');
       }
-      const enviados = form.getAll('fotos').filter((f) => f instanceof File && f.size);
-      if (!enviados.length) return de('Escolha uma foto ou digite a lista.');
-      if (enviados.length > MAX_ARQUIVOS) return de(`Mande até ${MAX_ARQUIVOS} fotos de cada vez.`);
-      const arquivos = [];
-      for (const f of enviados) {
-        const bytes = Buffer.from(await f.arrayBuffer()); const tipo = tipoDeArquivo(bytes);
-        if (!tipo) return de('Use fotos JPG, PNG ou WebP, ou um PDF.');
-        if (bytes.length > MAX_ARQUIVO) return de('Cada arquivo pode ter até 5 MB. Mande uma foto menor.');
-        arquivos.push({ tipo, bytes });
-      }
-      if (!leitor || fila.tamanho() > 100) return de('A leitura de fotos não está disponível agora. Digite a lista.');
-      if (!db.gastarLeitura(loja.id, limiteDeLeituras(loja))) return de('A leitura de fotos não está disponível agora. Digite a lista.');
+      const { erro, arquivos } = await receberFotos(form, loja);
+      if (erro) return de(erro);
       const id = db.criarPedido(loja.id, { arquivos });
       lerNaFila(id, loja.id);
       return ir(`/p/${id}`);
     }],
-    ['GET', /^\/p\/([\w-]+)$/, (req, id) => telaFamilia(req, existe(db.pedido(id)))],
+    ['GET', /^\/p\/([\w-]+)$/, (req, id) => { const p = db.pedido(id); return telaFamilia(req, existe(!p?.origem.startsWith('#') && p)); }],
     ['GET', /^\/p\/([\w-]+)\/status$/, (req, id) => json({ etapa: existe(db.pedido(id)).etapa })],
     ['GET', /^\/p\/([\w-]+)\/arquivo\/(\d)$/, (req, id, k) => {
       const a = existe(db.arquivo(id, Number(k)));
@@ -254,10 +273,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['POST', /^\/p\/([\w-]+)\/reler$/, (req, id) => {
       const p = existe(db.pedido(id)); const loja = db.loja(p.loja_id);
-      if (!leitor || p.etapa !== 'erro' || p.tentativas >= 3 || !db.gastarLeitura(loja.id, limiteDeLeituras(loja))) return ir(p.etapa === 'erro' ? `/l/${loja.slug}` : `/p/${id}`);
+      if (!leitor || p.etapa !== 'erro' || p.tentativas >= 3 || !db.gastarLeitura(loja.id, limiteDeLeituras(loja))) return ir(p.origem.startsWith('#') ? '/listas' : p.etapa === 'erro' ? `/l/${loja.slug}` : `/p/${id}`);
       db.mudar(id, ['erro'], (q) => { Object.assign(q, { etapa: 'lendo', erro: null, tentativas: q.tentativas + 1 }); });
       lerNaFila(id, loja.id);
-      return ir(`/p/${id}`);
+      return ir(p.origem.startsWith('#') ? '/listas' : `/p/${id}`);
     }],
     ['POST', /^\/p\/([\w-]+)\/pedir$/, async (req, id) => {
       const antes = existe(db.pedido(id)); const form = await formulario(req);
@@ -296,6 +315,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const p = existe(db.pedido(id));
       if (['separar', 'pronto', 'entregue'].includes(p.etapa)) return ir(`/p/${id}`);
       const loja = db.loja(p.loja_id); db.apagarPedido(id);
+      if (p.origem.startsWith('#')) return ir('/listas');
       return page(views.recado({ config, titulo: 'Lista apagada', texto: 'A foto e os seus dados saíram do Tá na Lista.', volta: `/l/${loja.slug}`, rotulo: 'Mandar outra lista' }));
     }],
 
@@ -375,7 +395,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Listas das escolas */
-    ['GET', /^\/listas$/, (req) => telaListas(exigirLoja(req))],
+    ['GET', /^\/listas$/, (req, _, __, url) => telaListas(exigirLoja(req), { v: { escola: umaLinha(url.searchParams.get('escola')).slice(0, 80) } })],
     ['POST', /^\/listas$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req); const varias = form.get('varias');
       const [escola, turma] = lerTitulo(form); const texto = (form.get('itens') ?? '').slice(0, 6000);
@@ -386,9 +406,28 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return ir(varias === null ? `/listas/${ultima}` : '/listas');
     }],
     ['POST', /^\/listas\/na-hora$/, async (req) => { const loja = exigirLoja(req); db.responderNaHora(loja.id, (await formulario(req)).has('na_hora')); return ir('/listas'); }],
+    ['POST', /^\/listas\/foto$/, async (req) => {
+      const loja = exigirLoja(req); limite(`foto:${loja.id}`, 200); const form = await envio(req);
+      const [escola, turma] = ['escola', 'turma'].map((k) => umaLinha(String(form.get(k) ?? '')).replace(/[|#\s]+/g, ' ').trim().slice(0, 80));
+      const de = (erro) => telaListas(loja, { erros: [erro], v: { escola, turma } }, 400);
+      if (!escola || !turma) return de('Escreva a escola e a turma.');
+      if (db.listas(loja.id).length >= MAX_LISTAS) return de('Listas demais. Apague as antigas.');
+      const { erro, arquivos } = await receberFotos(form, loja);
+      if (erro) return de(erro);
+      lerNaFila(db.criarPedido(loja.id, { arquivos, origem: `#${escola}|${turma}` }), loja.id);
+      // A escola já fica escrita: em geral a próxima turma é da mesma.
+      return ir(`/listas?escola=${encodeURIComponent(escola)}`);
+    }],
+    ['GET', /^\/listas\/novidades$/, (req) => json({ atual: views.assinaturaDeLeituras(db.leiturasDeLista(exigirLoja(req).id)) })],
+    ['GET', /^\/listas\/precos$/, (req) => { const loja = exigirLoja(req); return page(views.precosQueFaltam({ config, loja, faltam: faltandoPreco(loja.id) })); }],
+    ['POST', /^\/listas\/precos$/, async (req) => {
+      const loja = exigirLoja(req); const form = await formulario(req);
+      db.guardarPrecos(loja.id, faltandoPreco(loja.id).map(({ codigo, nome }) => [codigo, { nome, eco: centavos(form.get(`eco:${codigo}`)), comp: centavos(form.get(`comp:${codigo}`)) }]).filter(([, v]) => v.eco !== null || v.comp !== null));
+      return ir(faltandoPreco(loja.id).length ? '/listas/precos' : '/listas');
+    }],
     ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => {
       const loja = exigirLoja(req); const l = existe(db.lista(loja.id, id)); const precos = db.precos(loja.id);
-      return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, precos, salvo: url.searchParams.has('salvo') }));
+      return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, foto: comFotos(db.fotoDaLista(loja.id, id)), precos, salvo: url.searchParams.has('salvo') }));
     }],
     ['POST', /^\/listas\/([\w-]+)$/, async (req, id) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id); const l = existe(db.lista(loja.id, id));
@@ -469,6 +508,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     ['GET', /^\/admin$/, (req) => { exigirAdmin(req); return page(views.admin({ config, lojas: db.lojas(), receita: db.receita() })); }],
+    ['GET', /^\/admin\/copia$/, (req) => { exigirAdmin(req); return { status: 200, type: 'application/octet-stream', body: db.copia(), headers: { 'content-disposition': `attachment; filename="ta-na-lista-${new Date().toISOString().slice(0, 10)}.db"` } }; }],
     ['POST', /^\/admin\/nova$/, async (req) => {
       exigirAdmin(req); const form = await formulario(req);
       const v = Object.fromEntries(['nome', 'whatsapp', 'endereco', 'email'].map((k) => [k, umaLinha(form.get(k)).slice(0, 160)]));

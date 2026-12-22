@@ -44,8 +44,9 @@ Depois acrescente, uma a uma:
 
 1. Abra `/saude` no seu endereço. Deve aparecer `{"ok":true}`.
 2. Entre em `/admin`, com o usuário `admin` e a sua senha.
-3. Monte uma papelaria de teste e mande a foto de uma lista real pelo celular. Confira itens e quantidades.
-4. No Railway, reinicie o serviço. A papelaria de teste precisa continuar lá.
+3. Monte uma papelaria de teste e cadastre uma lista real por foto, pelo celular. Confira itens e quantidades.
+4. Mande o link da papelaria para você mesmo no WhatsApp. Deve aparecer a imagem do Tá na Lista.
+5. No Railway, reinicie o serviço. A papelaria de teste precisa continuar lá.
 
 ## 5. Ligar o pagamento
 
@@ -70,4 +71,4 @@ Esse pagamento de teste aparece na sua receita. Na dúvida, avise a organizaçã
 
 ## Cópia de segurança
 
-Os dados ficam em um arquivo só, dentro do volume. Ative as cópias automáticas do volume, se o seu plano oferecer.
+Os dados ficam em um arquivo só, dentro do volume. Baixe uma cópia em `/admin` toda semana. Ative também as cópias automáticas do volume, se o seu plano oferecer.

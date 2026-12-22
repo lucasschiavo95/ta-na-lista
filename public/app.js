@@ -42,7 +42,7 @@ if (novidade) setInterval(async () => {
     const { atual, orcar } = await (await fetch(novidade.dataset.novidades)).json();
     if (atual === novidade.dataset.atual) return;
     novidade.hidden = false;
-    document.title = `${orcar ? `(${orcar}) ` : ''}Novidade nos pedidos`;
+    document.title = novidade.dataset.titulo ?? `${orcar ? `(${orcar}) ` : ''}Novidade nos pedidos`;
   } catch { /* tenta na próxima */ }
 }, 15_000);
 

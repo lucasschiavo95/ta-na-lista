@@ -293,7 +293,9 @@ export function lerTabela(texto) {
   for (const [n, linha] of String(texto).split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 2000).entries()) {
     const colunas = linha.split(/\t|;/).map((c) => c.trim());
     const solto = colunas.length === 1 && linha.match(/^(.*?)[\s:–-]+(?:R\$\s*)?(\d{1,5}(?:[.,]\d{2}))$/);
-    const [nome, a, b] = solto ? [solto[1], solto[2]] : colunas;
+    // Resposta de WhatsApp: "Estojo: 15 / 49,90".
+    const dito = colunas.length === 1 && linha.match(/^(.+?)\s*:\s*(?:R\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)(?:\s*(?:[/|–-]|\be\b|\bou\b|\s)\s*(?:R\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?))?$/i);
+    const [nome, a, b] = dito ? dito.slice(1) : solto ? [solto[1], solto[2]] : colunas;
     const [eco, comp] = [centavos(a), centavos(b)];
     if (nome && nome.length <= 120 && (eco !== null || comp !== null)) linhas.push({ nome, eco, comp });
     else if (n > 0 || !/pre[cç]o|valor|econ[oô]mico|produto|descri/i.test(linha)) erros.push(linha.slice(0, 80));
