@@ -87,13 +87,13 @@ const ITENS = [
   ['pasta-l', 'Pasta em L', /pasta.*\bl\b/, 150, 290],
   ['pasta-grampo', 'Pasta com grampo trilho', /pasta.*(grampo|trilho)/, 290, 490],
   ['pasta-sanfonada', 'Pasta sanfonada', /sanfonada/, 1990, 3490],
-  ['pasta', 'Pasta plástica', /pasta/, 390, 790],
+  ['pasta', 'Pasta plástica', /^(?!.*(dent|higiene)).*pasta/, 390, 790],
   ['envelope-plastico', 'Saco plástico 4 furos', /(sacos?|envelopes?) plastic|plastico.*furos/, 30, 50],
   ['envelope', 'Envelope pardo A4', /envelope/, 60, 90],
   ['fita-crepe', 'Fita crepe', /fita crepe/, 490, 890],
   ['fita-dupla', 'Fita dupla face', /dupla face/, 590, 1290],
   ['fita-adesiva', 'Fita adesiva transparente', /fita (adesiva|durex|transparente)|durex/, 290, 590],
-  ['etiquetas', 'Etiquetas escolares', /etiqueta/, 490, 1490],
+  ['etiquetas', 'Etiquetas escolares', /etiquetas?\b/, 490, 1490],
   ['estojo', 'Estojo', /estojo|penal\b/, 1490, 4990],
   ['mochila', 'Mochila', /mochila/, 7990, 19990],
   ['lancheira', 'Lancheira', /lancheira/, 4990, 9990],
@@ -130,17 +130,46 @@ export function reconhecer(texto) {
   return ITENS.find(([, , jeito]) => jeito.test(t))?.[0] ?? null;
 }
 
-const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b|fls?\b\.?|blocos? (?=de folhas)|potes?\b|tubos?\b|rolos?\b|frascos?\b|jogos?\b|estojos? (?=de|com)|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
+const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b|fls?\b\.?|blocos? (?=de folhas)|potes?\b|tubos?\b|rolos?\b|frascos?\b|jogos?\b|estojos? (?=(de|com) (\d+ )?(lapis|giz|canet|hidro))|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
+/** O que vem junto da lista e não é material: recado, saudação e livro com editora. */
+const RECADO = /^(obs.*\bnao\b|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b/;
+const NUMEROS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12 };
+/** Tira o que o WhatsApp e a escola põem antes do item: emoji, marcador, asterisco de negrito e "a)". */
+const semEnfeite = (l) => l.replace(/(\d)\uFE0F?\u20E3/g, '$1) ').replace(/[*_~]/g, '').replace(/^[^\p{L}\p{N}(]+/u, '').replace(/^[a-z]\)\s+/i, '').replace(/^meia d[uú]zia (de )?/i, '6 ').replace(/^(uma |1 )?d[uú]zia (de )?/i, '12 ').trim();
+const TEM_QUANTIDADE = /^\d{1,3}\s*(?!\d|[.,/ºª°]|(folhas?|fls?|cores|cor|cm|mm|m|g|gr|kg|ml|l|furos|mat[eé]rias?|p[aá]ginas?|divis[oõ]es|pe[cç]as|unidades?|un)\b)\p{L}/iu;
+/**
+ * "2 cadernos, 1 estojo e 4 lápis" são três itens; "4 cadernos capa dura, 96 folhas" é um só.
+ * Um trecho começa outro item se tem quantidade ou se é um produto conhecido. O resto continua no anterior.
+ */
+const SO_COR = /^(\d{1,3})\s+((azu|pret|vermelh|verde|amarel|branc|rosa|lil[aá]s|rox|laranja|marro|cinza|colorid)\p{L}*)$/iu;
+const DETALHE = /^(ponta|capa|com|sem|cor|cores|tamanho|marca|tipo|grande|pequen)\b/;
+function separarItens(linha) {
+  const partes = linha.split(/(?:,(?!\d)|\s\+|\se(?=\s))\s*(?![^(]*\))/);
+  if (partes.length < 2) return [linha];
+  const itens = []; let fim = 0;
+  for (const parte of partes) {
+    const onde = linha.indexOf(parte, fim); fim = onde + parte.length;
+    const p = parte.trim();
+    // "2 canetas azuis, 1 preta": a preta também é caneta. Em "2 pastas: 1 azul e 1 preta", já estão contadas.
+    const cor = itens.length && p.match(SO_COR); const produto = cor && !/:|sendo/i.test(linha) && linha.match(/^\d+\s+(\p{L}+)/u)?.[1];
+    if (produto) itens.push(`${cor[1]} ${produto} ${cor[2]}`);
+    else if (!itens.length || (!cor && (TEM_QUANTIDADE.test(p) || (reconhecer(p) && !DETALHE.test(normal(p)))) && !/\bsendo\b/i.test(linha))) itens.push(p);
+    else if (linha.includes(itens.at(-1))) itens[itens.length - 1] = linha.slice(linha.indexOf(itens.at(-1)), fim).trim();
+  }
+  return itens;
+}
 const TITULO = /^(lista|material|materiais|escola|colegio|ano letivo|turma|serie|observac|obs\b|uso (individual|pessoal)|higiene|papelaria|educacao infantil|ensino|maternal|bercario|infantil|fundamental|jardim( [iv\d]|$)|pre.?(escola|[iv\d])|\d+ ?(o|a)? ano\b)/;
 
 const limitar = (n) => Math.min(999, Math.max(1, Math.round(Number(n)) || 1));
 
 export function lerLinha(linha) {
-  let resto = String(linha).replace(/^[\s\-–—•*·.☐□✓]+/, '').trim();
+  let resto = semEnfeite(String(linha)).replace(/\bc\/\s*/gi, 'com ');
+  const extenso = normal(resto).match(/^([a-z]+) (?=[a-z])/)?.[1];
+  if (Object.hasOwn(NUMEROS, extenso ?? '')) resto = `${NUMEROS[extenso]} ${resto.slice(resto.indexOf(' ') + 1)}`;
   let qtd = 1;
   let achou = resto.match(/^(\d{1,3})\s*(?:\([^)]*\)\s*)?(?=[^\d\s.,/)ºª°])/);
   // "1) Caderno" e "1. Caderno" são numeração, não quantidade.
-  const numeracao = resto.match(/^\d{1,2}\s*[).]\s+/);
+  const numeracao = resto.match(/^\d{1,2}\s*(?:[).]\s+|[-–]\s*(?=\d))/);
   if (numeracao) { resto = resto.slice(numeracao[0].length); achou = resto.match(/^(\d{1,3})\s*(?:\([^)]*\)\s*)?(?=[^\d\s.,/)ºª°])/); }
   if (achou) {
     qtd = Number(achou[1]);
@@ -214,10 +243,13 @@ export function montarItem({ linha, nome, qtd, id }) {
 
 /** Lista digitada ou colada, uma linha por item (ou separada por ponto e vírgula). */
 export function lerTexto(texto) {
-  return String(texto).split(/[\n;]+/).map((l) => l.trim()).filter((l) => /[a-zà-ú]{2}/i.test(l))
-    .filter((l) => reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':')))
-    .slice(0, 120).map((l) => montarItem(lerLinha(l)));
+  return String(texto).split(/[\n;]+/).map(semEnfeite).filter((l) => /[a-zà-ú]{2}/i.test(l))
+    .filter((l) => !RECADO.test(normal(l)) && (reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':'))))
+    .flatMap(separarItens).slice(0, 120).map((l) => montarItem(lerLinha(l)));
 }
+
+/** Alguma linha é material de verdade? Um recado sem produto nem quantidade não vira pedido. */
+export const temMaterial = (itens) => itens.some((i) => !i.codigo.startsWith('proprio:') || reconhecer(i.linha) || /^\d/.test(i.linha));
 
 /** Várias listas em um texto só. Cada uma começa com "# Escola | Turma". */
 export function lerListas(texto) {
@@ -306,7 +338,9 @@ export function lerTabela(texto) {
     const solto = colunas.length === 1 && linha.match(/^(.*?)[\s:–-]+(?:R\$\s*)?(\d{1,5}(?:[.,]\d{2}))$/);
     // Resposta de WhatsApp: "Estojo: 15 / 49,90".
     const dito = colunas.length === 1 && linha.match(/^(.+?)\s*:\s*(?:R\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?)(?:\s*(?:[/|–-]|\be\b|\bou\b|\s)\s*(?:R\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?))?$/i);
-    const [nome, a, b] = dito ? dito.slice(1) : solto ? [solto[1], solto[2]] : colunas;
+    // "Estojo R$15" e "Mochila R$ 79 a R$ 199".
+    const emReais = colunas.length === 1 && linha.match(/^(.+?)[\s:–-]*R\$\s*(\d{1,5}(?:[.,]\d{1,2})?)(?:\s*(?:[/|–-]|\ba\b|\be\b|\bou\b)\s*(?:R\$\s*)?(\d{1,5}(?:[.,]\d{1,2})?))?$/i);
+    const [nome, a, b] = emReais ? emReais.slice(1) : dito ? dito.slice(1) : solto ? [solto[1], solto[2]] : colunas;
     const [eco, comp] = [centavos(a), centavos(b)];
     if (nome && nome.length <= 120 && (eco !== null || comp !== null)) linhas.push({ nome, eco, comp });
     else if (n > 0 || !/pre[cç]o|valor|econ[oô]mico|produto|descri/i.test(linha)) erros.push(linha.slice(0, 80));

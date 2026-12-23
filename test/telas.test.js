@@ -108,3 +108,30 @@ test('com a política de segurança ligada, os scripts das páginas funcionam', 
   assert.deepEqual(erros, []);
   await navegador.close(); a.close();
 });
+
+test('tropeços de quem usa no celular', async () => {
+  const a = await subir(); const ana = await a.loja();
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {});
+  const p = await (await navegador.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true })).newPage(); p.setDefaultTimeout(8000);
+  const naTela = (s) => p.locator(s).evaluate((e) => { const r = e.getBoundingClientRect(); const fixo = document.querySelector('.fixo')?.getBoundingClientRect().top ?? innerHeight; return r.top >= 0 && r.bottom <= Math.min(innerHeight, fixo); });
+  await p.goto(`${a.base}/l/${ana.slug}`); await p.fill('#texto', 'oi, quero comprar material'); await p.click('text=Continuar'); await p.waitForSelector('text=Não encontramos material nesse texto');
+  await p.fill('#texto', '2 cadernos, 1 estojo, 4 lápis, 1 borracha, 1 tesoura, 2 colas, 1 régua, 1 apontador, 1 agenda e 1 atlas'); await p.click('text=Continuar'); await p.waitForSelector('text=10 itens encontrados');
+  // Foi ao WhatsApp e voltou: o que estava riscado continua riscado.
+  await p.check('#tenho3'); await p.fill('#familia', 'Carla'); await p.reload(); assert.ok(await p.isChecked('#tenho3')); assert.equal(await p.inputValue('#familia'), 'Carla');
+  // Incluir e recarregar não repete o item.
+  await p.fill('#extra', '1 flauta doce'); await p.click('text=Incluir'); await p.waitForSelector('text=11 itens encontrados'); await p.reload(); assert.equal(await p.locator('.item').count(), 11);
+  assert.ok(await p.isChecked('#tenho3')); assert.equal(await p.inputValue('#familia'), 'Carla');
+  // Telefone sem DDD: o aviso aparece no campo, com ou sem o navegador conferir.
+  await p.fill('#whatsapp', '99999-1234'); await p.click('text=Pedir orçamento'); assert.match(await p.locator('#whatsapp').evaluate((c) => c.validationMessage), /DDD/);
+  await p.locator('#whatsapp').evaluate((c) => c.setCustomValidity('')); await p.click('text=Pedir orçamento'); await p.waitForSelector('[role=alert]'); assert.ok(await naTela('[role=alert]')); assert.ok(await naTela('#whatsapp'));
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'whatsapp'); await p.reload(); assert.equal(await p.locator('[role=alert]').count(), 0, 'recarregar não repete o envio');
+  await p.fill('#familia', 'Carla'); await p.fill('#whatsapp', '(11) 99999-1234'); await p.click('text=Pedir orçamento'); await p.waitForSelector('text=Recebemos, Carla');
+  // A papelaria tenta enviar com preço faltando: o aviso não pode ficar atrás da barra fixa.
+  const id = p.url().split('/').at(-1); const [nome, valor] = ana.cookie.split('='); await p.context().addCookies([{ name: nome, value: valor, url: a.base }]);
+  await p.goto(`${a.base}/painel/p/${id}`); assert.ok(await p.evaluate(() => { const t = [...document.querySelectorAll('.barra nav a')].map((e) => e.offsetTop); return t.every((y) => y === t[0]); }), 'o menu cabe em uma linha');
+  await p.click('text=Enviar orçamento'); await p.waitForSelector('[role=alert]:has-text("Falta o preço")'); assert.ok(await naTela('[role=alert]'));
+  // A papelaria reabriu o orçamento enquanto a família confirmava.
+  a.db.mudar(id, ['orcar'], (q) => { q.itens.forEach((i) => { i.eco = 100; }); }); a.db.enviar(id, true); await p.goto(`${a.base}/p/${id}`); a.db.mudar(id, ['enviado'], (q) => { q.etapa = 'orcar'; });
+  await p.click('text=Confirmar pedido'); await p.waitForSelector('text=O pedido ainda não foi confirmado');
+  await navegador.close(); a.close();
+});

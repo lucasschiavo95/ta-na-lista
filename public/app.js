@@ -22,6 +22,12 @@ for (const f of $$('form[method=post]')) f.addEventListener('submit', (e) => set
 }));
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
+// Página que respondeu a um envio: recarregar abre a página de novo, em vez de repetir o envio.
+history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|foto|lista|pagar)$/, '') + location.search + location.hash);
+// O aviso de erro não pode ficar fora da tela nem atrás da barra fixa.
+const aviso = $$('main [role=alert]').find((e) => e.checkVisibility?.() ?? true);
+if (aviso) { aviso.scrollIntoView({ block: 'center' }); $('[autofocus]')?.focus({ preventScroll: true }); }
+
 for (const r of $$('[data-ver]')) {
   r.hidden = false;
   r.addEventListener('change', (e) => { $(`#${r.dataset.ver}`).type = e.target.checked ? 'text' : 'password'; });
@@ -32,6 +38,23 @@ for (const f of $$('[data-avisar]')) {
   f.addEventListener('input', (e) => { mexeu ||= Boolean(e.target.name); });
   f.addEventListener('submit', () => { mexeu = false; });
   addEventListener('beforeunload', (e) => { if (mexeu) e.preventDefault(); });
+}
+
+// Telefone sem DDD: avisa no próprio campo, antes de enviar e perder a senha digitada.
+for (const c of $$('input[type=tel]')) {
+  const conferir = () => { const d = c.value.replace(/\D/g, '').replace(/^(55|0)(?=\d{10,11}$)/, ''); c.setCustomValidity(!c.value.trim() || /^[1-9]\d{9,10}$/.test(d) ? '' : 'Use o DDD e o número. Exemplo: (11) 95555-0100.'); };
+  c.addEventListener('input', conferir); conferir();
+}
+/* Família: ir ao WhatsApp e voltar pode recarregar a página. O que ela riscou fica guardado nesta aba. */
+const rascunho = $('[data-rascunho]');
+if (rascunho) {
+  const chave = `rascunho-${rascunho.dataset.rascunho}`; const campos = $$('[name]:not(button)', rascunho);
+  try {
+    const antes = $('[role=alert]', rascunho) ? null : JSON.parse(sessionStorage.getItem(chave));
+    for (const c of antes ? campos : []) if (c.name in antes) { if (c.type === 'checkbox') c.checked = antes[c.name]; else c.value = antes[c.name]; }
+  } catch { /* sem armazenamento, a página funciona igual */ }
+  rascunho.addEventListener('input', () => { try { sessionStorage.setItem(chave, JSON.stringify(Object.fromEntries(campos.map((c) => [c.name, c.type === 'checkbox' ? c.checked : c.value])))); } catch { /* idem */ } });
+  rascunho.addEventListener('submit', () => { try { sessionStorage.removeItem(chave); } catch { /* idem */ } });
 }
 
 /* Papelaria: cada item separado fica salvo na hora, porque alguém sempre chama no balcão. */

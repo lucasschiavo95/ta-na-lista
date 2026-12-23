@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CATALOGO, centavos, codigoPara, lerLinha, lerResposta, lerTexto, precificar, preco, reconhecer, semPreco, tabelaInicial, total, usoColetivo } from '../src/logica.js';
+import { lerTabela, temMaterial, CATALOGO, centavos, codigoPara, lerLinha, lerResposta, lerTexto, precificar, preco, reconhecer, semPreco, tabelaInicial, total, usoColetivo } from '../src/logica.js';
 
 test('reconhece os jeitos comuns de escrever cada item', () => {
   const casos = {
@@ -53,6 +53,25 @@ test('ignora títulos e guarda o que não conhece', () => {
   assert.equal(itens[0].codigo, 'proprio:tablado-de-xadrez');
   assert.equal(lerTexto('2 Tablados de xadrez')[0].codigo, itens[0].codigo, 'plural e singular dividem o preço');
   assert.equal(lerLinha('Caderno 96 folhas').qtd, 1);
+});
+
+test('listas do jeito que chegam pelo WhatsApp', () => {
+  const ler = (l) => lerTexto(l).map((i) => `${i.qtd} ${i.nome}`);
+  const casos = [
+    ['*LISTA 2027 - 2º ANO*\nBom dia mamães! 😊\n✅ 12 lápis pretos nº2\n✅ dois tubos de cola bastão\nBeijos, Tia Cris', ['12 Lápis preto nº 2', '2 Cola em bastão']],
+    ['2 cadernos universitários, 1 estojo, 4 lápis pretos e 1 tesoura', ['2 Caderno universitário 96 folhas', '1 Estojo', '4 Lápis preto nº 2', '1 Tesoura sem ponta']],
+    ['4 cadernos universitários capa dura, 96 folhas (Português, Matemática)', ['4 Caderno universitário 96 folhas']],
+    ['Lápis, borracha e apontador', ['1 Lápis preto nº 2', '1 Borracha branca', '1 Apontador com depósito']],
+    ['2 canetas azuis, 1 preta e 1 vermelha', ['2 Caneta esferográfica azul', '1 Caneta esferográfica preta', '1 Caneta esferográfica vermelha']],
+    ['2 pastas: 1 azul e 1 vermelha', ['2 Pasta plástica']],
+    ['1 estojo c/ 2 divisórias', ['1 Estojo']], ['meia dúzia de lápis', ['6 Lápis preto nº 2']], ['1- 2 cadernos brochura', ['2 Caderno brochura pequeno']],
+    ['1 jogo de canetinhas 12 cores, ponta fina', ['1 Canetinha hidrográfica 12 cores']],
+    ['LIVROS DIDÁTICOS\nPortuguês - Ed. Moderna - ISBN 978-85-16-12345-6\nEntrega do material: 28/01\nObs.: não trazer mochila de rodinhas\nUniforme obrigatório', []],
+    ['1 livro de história infantil', ['1 Livro de história infantil']],
+  ];
+  for (const [texto, certo] of casos) assert.deepEqual(ler(texto), certo, texto);
+  assert.equal(temMaterial(lerTexto('oi quero comprar material')), false); assert.equal(temMaterial(lerTexto('1 brinquedo de encaixe')), true);
+  assert.deepEqual(lerTabela('Estojo R$15\nMochila R$ 79 a R$ 199').linhas, [{ nome: 'Estojo', eco: 1500, comp: null }, { nome: 'Mochila', eco: 7900, comp: 19900 }]);
 });
 
 test('resposta estranha da IA não quebra nem inventa código', () => {

@@ -1,4 +1,4 @@
-import { centavos, itemDoCatalogo, lerResposta, lerTexto, linhaRepetida, orcaveis, ordemDaTurma, pedidoDeLeitura, precificar, preco, reais, semPreco, semSimbolo, tabelaInicial, total } from './logica.js';
+import { centavos, itemDoCatalogo, lerResposta, lerTexto, linhaRepetida, orcaveis, ordemDaTurma, pedidoDeLeitura, precificar, preco, reais, semPreco, semSimbolo, tabelaInicial, temMaterial, total } from './logica.js';
 
 const $ = (s, raiz = document) => raiz.querySelector(s);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -213,7 +213,7 @@ const ACOES = {
     dizer(`Lista de ${turma}, ${escola} cadastrada`); desenhar({ foco: '#loja h2' });
   },
   exemplo() { novoPedido(lerTexto(EXEMPLO), 'Carla'); },
-  'ler-texto'() { novoPedido(lerTexto(S.texto)); },
+  'ler-texto'() { const itens = lerTexto(S.texto); novoPedido(temMaterial(itens) ? itens : []); },
   menos(d) { const i = meu().itens[d.x]; i.qtd = Math.max(1, i.qtd - 1); desenhar({ foco: `[data-a=menos][data-x="${d.x}"]` }); },
   mais(d) { const i = meu().itens[d.x]; i.qtd = Math.min(999, i.qtd + 1); desenhar({ foco: `[data-a=mais][data-x="${d.x}"]` }); },
   'somar-item'() { const novos = lerTexto($('#extra').value); if (!novos.length) return $('#extra').focus(); meu().itens.push(...novos); delete meu().origem; dizer(`${novos[0].nome} incluído`); desenhar({ foco: '#extra' }); },

@@ -43,7 +43,7 @@ ${lado !== 'familia' && html`<nav aria-label="Principal">${loja
 }
 const alerta = (erro) => erro && html`<p class="aviso" role="alert">${erro}</p>`;
 const topo = (titulo, texto) => html`<div class="topo"><h1>${titulo}</h1>${texto && html`<p>${texto}</p>`}</div>`;
-const campo = (nome, rotulo, { dica, opcional, ...a } = {}) => html`<div class="campo"><label for="${nome}">${rotulo}</label>${dica && html`<p class="nota" id="${nome}-dica">${dica}</p>`}<input id="${nome}" name="${nome}" type="${a.type ?? 'text'}" value="${a.value ?? ''}" autocomplete="${a.autocomplete ?? 'off'}" maxlength="${a.max ?? 120}" ${a.min && html`minlength="${a.min}"`} ${dica && html`aria-describedby="${nome}-dica"`} ${!opcional && 'required'}>${a.type === 'password' && html`<label class="chave" data-ver="${nome}" hidden><input type="checkbox"> Mostrar a senha</label>`}</div>`;
+const campo = (nome, rotulo, { dica, opcional, ...a } = {}) => html`<div class="campo"><label for="${nome}">${rotulo}</label>${dica && html`<p class="nota" id="${nome}-dica">${dica}</p>`}<input id="${nome}" name="${nome}" type="${a.type ?? 'text'}" value="${a.value ?? ''}" autocomplete="${a.autocomplete ?? 'off'}" maxlength="${a.max ?? 120}" ${a.min && html`minlength="${a.min}"`} ${dica && html`aria-describedby="${nome}-dica"`} ${!opcional && 'required'} ${a.foco && 'autofocus'}>${a.type === 'password' && html`<label class="chave" data-ver="${nome}" hidden><input type="checkbox"> Mostrar a senha</label>`}</div>`;
 const copiar = (texto, botao, rotulo) => html`<div class="copiar"><label for="copia">${rotulo}</label><textarea id="copia" readonly rows="${Math.min(12, texto.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0))}">${texto}</textarea><button type="button" class="claro" data-copiar="copia" hidden>${botao}</button></div>`;
 const externo = (url, texto, classe = 'botao') => html`<a class="${classe}" href="${url}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
 
@@ -101,11 +101,11 @@ ${campoFoto(true)}<button class="cheio">Ler a minha lista</button>
 function conferir({ p, erro, valores }) {
   const v = valores ?? p;
   return html`${topo('Risque o que já tem em casa', `${n(p.itens.length, 'item encontrado', 'itens encontrados')}. O que você marcar fica riscado e sai do orçamento.`)}
-<form method="post" action="/p/${p.id}/pedir">${alerta(erro)}<div class="folha pauta"><p class="letra">${p.origem || 'Minha lista'}</p><ul>${p.itens.map((i, x) => html`<li class="item"><input type="checkbox" id="tenho${x}" name="tenho${x}" value="1" ${i.tenho && 'checked'}><label for="tenho${x}">${i.nome}${naLista(i)}</label>
+<form method="post" action="/p/${p.id}/pedir" data-rascunho="${p.id}"><div class="folha pauta"><p class="letra">${p.origem || 'Minha lista'}</p><ul>${p.itens.map((i, x) => html`<li class="item"><input type="checkbox" id="tenho${x}" name="tenho${x}" value="1" ${i.tenho && 'checked'}><label for="tenho${x}">${i.nome}${naLista(i)}</label>
 <input class="qtd" type="number" name="qtd${x}" value="${i.qtd}" min="1" max="999" inputmode="numeric" aria-label="Quantidade de ${i.nome}">
 ${i.coletivo && html`<p class="alerta">Parece item de uso coletivo. Pela lei, escola particular não pode exigir da família. Vale perguntar à escola antes de comprar.</p>`}</li>`)}</ul></div>
 <div class="folha"><div class="campo"><label for="extra">Faltou algum item?</label><p class="nota" id="extra-dica">Um por linha.</p><textarea id="extra" name="extra" rows="2" maxlength="2000" aria-describedby="extra-dica"></textarea><button class="claro" name="acao" value="incluir" formnovalidate>Incluir</button></div>
-${campo('familia', 'Seu nome', { value: v.familia, autocomplete: 'name', max: 60 })}${campo('whatsapp', 'Seu WhatsApp, com DDD', { value: p.whatsapp && !valores ? fone(p.whatsapp) : v.whatsapp, type: 'tel', autocomplete: 'tel-national', max: 25, dica: 'A papelaria avisa por ele quando o orçamento ficar pronto.' })}
+${alerta(erro)}${campo('familia', 'Seu nome', { value: v.familia, autocomplete: 'name', max: 60, foco: erro?.includes('nome') })}${campo('whatsapp', 'Seu WhatsApp, com DDD', { foco: erro?.includes('WhatsApp'), value: p.whatsapp && !valores ? fone(p.whatsapp) : v.whatsapp, type: 'tel', autocomplete: 'tel-national', max: 25, dica: 'A papelaria avisa por ele quando o orçamento ficar pronto.' })}
 <button class="cheio">Pedir orçamento</button></div></form>${apagarPedido(p)}`;
 }
 const apagarPedido = (p) => html`<form method="post" action="/p/${p.id}/apagar" data-confirmar="Apagar esta lista? A foto e os seus dados saem do Tá na Lista."><button class="fino">Apagar esta lista</button></form>`;
@@ -132,7 +132,7 @@ export function pedidoDaFamilia({ config, p, loja, link, erro, valores }) {
     lendo: () => html`${topo('Lendo a sua lista', 'Uma lista cheia pode levar até um minuto. Esta página continua sozinha.')}<div class="gira" aria-hidden="true"></div>`,
     erro: () => html`${topo('Não deu para ler a lista', p.erro)}<div class="folha acoes">${p.tentativas < 3 && html`<form method="post" action="/p/${p.id}/reler"><button>Tentar de novo</button></form>`}<a class="botao claro" href="/l/${loja.slug}">Mandar outra foto ou digitar</a></div>`,
     revisando: () => conferir({ p, erro, valores }),
-    orcar: () => html`${topo(`Recebemos, ${p.familia}`, 'A papelaria está conferindo os preços. O orçamento aparece nesta mesma página.')}<div class="folha"><p>Guarde este link ou avise a papelaria agora: a sua mensagem já leva o endereço da lista.</p><div class="acoes">${falar(`Oi! Sou ${p.familia} e mandei minha lista escolar pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div></div>${itens()}${apagarPedido(p)}`,
+    orcar: () => html`${topo(`Recebemos, ${p.familia}`, 'A papelaria está conferindo os preços. O orçamento aparece nesta mesma página.')}${alerta(erro)}<div class="folha"><p>Guarde este link ou avise a papelaria agora: a sua mensagem já leva o endereço da lista.</p><div class="acoes">${falar(`Oi! Sou ${p.familia} e mandei minha lista escolar pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div></div>${itens()}${apagarPedido(p)}`,
     enviado: () => escolher({ p, loja, erro }),
     separar: () => html`${topo('Pedido confirmado', 'A papelaria já pode separar o seu material e vai avisar quando ficar pronto.')}${comprovante()}<div class="acoes solta">${falar(`Oi! Sou ${p.familia} e confirmei meu pedido pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp', 'botao sobre')}</div>${itens()}`,
     pronto: () => html`${topo('Pode vir buscar', 'Mostre esta etiqueta no balcão.')}${comprovante(['Endereço', loja.endereco])}<div class="acoes solta">${falar(`Oi! Sou ${p.familia}, sobre o meu pedido: ${link}`, 'Falar com a papelaria', 'botao sobre')}</div>${itens()}`,
@@ -288,7 +288,7 @@ ${pago(loja) ? html`<p class="aviso">Está tudo pago. Boas vendas!</p>` : podePa
 
 /* ---------- Conta, administração e textos ---------- */
 const simples = (p) => pagina({ ...p, corpo: html`<div class="coluna texto">${p.corpo}</div>` });
-const SENHA = 'Pelo menos 10 caracteres.';
+const SENHA = 'Pelo menos 10 caracteres. Pode ser uma frase curta.';
 export const criarConta = ({ config, erro, v = {} }) => simples({
   config, noindex: false, titulo: 'Criar conta | Tá na Lista',
   corpo: html`<h1>Crie a conta da sua papelaria</h1><p>${ENVIOS_TESTE} orçamentos grátis, sem cartão.</p>${alerta(erro)}<form method="post" action="/criar-conta">

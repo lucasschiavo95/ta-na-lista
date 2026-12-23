@@ -5,7 +5,7 @@ import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, pago } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, lerListas, lerTabela, lerTexto, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
+import { centavos, codigoPara, lerListas, lerTabela, lerTexto, temMaterial, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -258,7 +258,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const texto = form.get('texto');
       if (typeof texto === 'string' && texto.trim()) {
         const itens = lerTexto(texto.slice(0, 6000));
-        return itens.length ? ir(`/p/${db.criarPedido(loja.id, { itens })}`) : de('Não encontramos itens nessa lista. Escreva um por linha.');
+        return temMaterial(itens) ? ir(`/p/${db.criarPedido(loja.id, { itens })}`) : de('Não encontramos material nesse texto. Escreva um item por linha, com a quantidade na frente.');
       }
       const { erro, arquivos } = await receberFotos(form, loja);
       if (erro) return de(erro);
@@ -290,19 +290,21 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         q.itens.forEach((i, x) => { i.tenho = form.has(`tenho${x}`); i.qtd = quantidade(form.get(`qtd${x}`), i.qtd); });
         q.itens.push(...lerTexto((form.get('extra') ?? '').slice(0, 2000)).map((i) => ({ ...i, extra: true })));
         q.itens = q.itens.slice(0, MAX_ITENS);
-        if (incluir) return;
+        if (incluir) return void Object.assign(q, { familia: valores.familia, whatsapp: whatsapp ?? '' });
         if (!q.itens.some((i) => !i.tenho)) erro = 'Deixe pelo menos um item sem marcar.';
         else if (!familia) erro = 'Escreva o seu nome.';
         else if (!whatsapp) erro = 'Confira o WhatsApp: use o DDD e o número.';
         else Object.assign(q, { etapa: 'orcar', familia, whatsapp, pedido_em: Date.now(), itens: precificar(q.itens, precos) });
       });
-      if (p && (erro || incluir)) return telaFamilia(req, p, { erro, valores }, erro ? 400 : 200);
+      // Redireciona para que recarregar a página não inclua o item outra vez.
+      if (p && incluir) return ir(`/p/${id}#extra`);
+      if (p && erro) return telaFamilia(req, p, { erro, valores }, 400);
       if (p && respondeNaHora(p, db.loja(p.loja_id))) db.enviar(id, true);
       return ir(`/p/${id}`);
     }],
     ['POST', /^\/p\/([\w-]+)\/confirmar$/, async (req, id) => {
-      existe(db.pedido(id)); const form = await formulario(req);
-      let erro;
+      const antes = existe(db.pedido(id)); const form = await formulario(req);
+      let erro = antes.etapa === 'orcar' ? 'O pedido ainda não foi confirmado: a papelaria está corrigindo o orçamento. Os preços novos aparecem aqui.' : null;
       const p = db.mudar(id, ['enviado'], (q) => {
         // A papelaria pode ter mudado os preços enquanto a página estava aberta.
         if (Number(form.get('versao')) !== q.enviado_em) { erro = 'A papelaria atualizou o orçamento. Confira os preços novos.'; return false; }
