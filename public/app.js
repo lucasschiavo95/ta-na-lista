@@ -90,13 +90,19 @@ if (fotos) {
       return blob ? new File([blob], 'lista.jpg', { type: 'image/jpeg' }) : f;
     } catch { return f; }
   };
-  const botao = $('button', fotos.form);
+  const botao = $('button', fotos.form); const visor = fotos.closest('[data-visor]'); const texto = $('[data-visor-texto]', visor);
+  const pedido = texto.textContent; visor.classList.add('ativo'); texto.hidden = false;
+  const mostrar = () => {
+    for (const v of $$('img', visor)) { URL.revokeObjectURL(v.src); v.remove(); }
+    texto.textContent = fotos.files.length ? [...fotos.files].map((f) => (f.type.startsWith('image/') ? '' : f.name)).filter(Boolean).join(', ') || 'Toque para trocar' : pedido;
+    for (const f of fotos.files) if (f.type.startsWith('image/')) visor.prepend(Object.assign(new Image(), { src: URL.createObjectURL(f), alt: 'Foto escolhida' }));
+  };
   fotos.addEventListener('change', async () => {
     botao.disabled = true;
     const pronto = new DataTransfer();
     for (const f of await Promise.all([...fotos.files].map(diminuir))) pronto.items.add(f);
     fotos.files = pronto.files;
-    botao.disabled = false;
+    botao.disabled = false; mostrar();
   });
 }
 

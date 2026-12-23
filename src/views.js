@@ -46,7 +46,15 @@ const topo = (titulo, texto) => html`<div class="topo"><h1>${titulo}</h1>${texto
 const campo = (nome, rotulo, { dica, opcional, ...a } = {}) => html`<div class="campo"><label for="${nome}">${rotulo}</label>${dica && html`<p class="nota" id="${nome}-dica">${dica}</p>`}<input id="${nome}" name="${nome}" type="${a.type ?? 'text'}" value="${a.value ?? ''}" autocomplete="${a.autocomplete ?? 'off'}" maxlength="${a.max ?? 120}" ${a.min && html`minlength="${a.min}"`} ${dica && html`aria-describedby="${nome}-dica"`} ${!opcional && 'required'}>${a.type === 'password' && html`<label class="chave" data-ver="${nome}" hidden><input type="checkbox"> Mostrar a senha</label>`}</div>`;
 const copiar = (texto, botao, rotulo) => html`<div class="copiar"><label for="copia">${rotulo}</label><textarea id="copia" readonly rows="${Math.min(12, texto.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0))}">${texto}</textarea><button type="button" class="claro" data-copiar="copia" hidden>${botao}</button></div>`;
 const externo = (url, texto, classe = 'botao') => html`<a class="${classe}" href="${url}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
-const caderno = (titulo, linhas) => html`<div class="caderno"><b>${titulo}</b><br>${linhas.map((l) => html`${l}<br>`)}</div>`;
+
+/* As peças da papelaria: folha de caderno, etiqueta escolar, divisória de fichário e balão do WhatsApp. */
+const qtd = (q) => html`<span class="q">${q} ×</span>`;
+const folha = (linhas, titulo) => html`<div class="folha pauta">${titulo && html`<p class="letra">${titulo}</p>`}<ul>${linhas}</ul></div>`;
+const linhaDe = (q, nome, resto = '', classe = '') => html`<li class="linha ${classe}">${qtd(q)}<span>${nome}</span>${resto}</li>`;
+const etiqueta = (campos) => html`<div class="etiqueta"><dl>${campos.filter(([, v]) => v).map(([t, v]) => html`<div><dt>${t}</dt><dd>${v}</dd></div>`)}</dl></div>`;
+const balao = (texto) => html`<div class="balao"><p>${texto}</p></div>`;
+const campoFoto = (obrigatorio) => html`<div class="visor" data-visor><p data-visor-texto hidden>Toque para tirar a foto ou escolher um arquivo</p><input type="file" id="fotos" name="fotos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple ${obrigatorio && 'required'} aria-describedby="fotos-dica"></div>`;
+const precoRedondo = (c) => reais(c).replace(/,00$/, '');
 
 /* ---------- Página para papelarias ---------- */
 export const inicio = ({ config }) => pagina({
@@ -56,14 +64,14 @@ export const inicio = ({ config }) => pagina({
 <h1>As listas das escolas do seu bairro, já com os seus preços</h1>
 <p class="lide">Nós cadastramos as listas e os preços. A família escolhe a escola, recebe o orçamento e confirma o pedido.</p>
 <div class="acoes"><a class="botao sobre" href="/criar-conta">Testar com ${ENVIOS_TESTE} orçamentos grátis</a><a class="botao sobre vazado" href="/exemplo/">Ver um exemplo</a></div></div></div>
-<div class="meia azul"><div>${caderno('Material, 4º ano', ['2 cadernos universitários', '1 lápis de cor 24 cores', '4 lápis preto nº 2', '1 tesoura sem ponta', '2 colas em bastão'])}
-<div class="folha recibo"><p class="soma"><span>Econômico</span><span>${reais(7070)}</span></p><p class="soma"><span>Completo</span><span>${reais(15060)}</span></p><p class="nota">Preços de exemplo.</p></div></div></div></section>
-<section class="faixa"><h2>Como funciona na sua loja</h2><ol class="passos">
-<li><h3>Nós montamos</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz.</p></li>
-<li><h3>A família escolhe a escola</h3><p>Ela marca o que já tem em casa e pede o orçamento. Se a escola não estiver lá, manda a foto da lista.</p></li>
-<li><h3>Separe o que foi confirmado</h3><p>A família escolhe entre econômico e completo. O pedido vira uma lista para separar.</p></li></ol></section>
-<section class="faixa oferta"><div><h2>${reais(config.priceCents)} pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p></div><ul>
-<li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li><li>Cartaz com QR Code para imprimir</li></ul><a class="botao" href="/criar-conta">Criar conta grátis</a></section>
+<div class="meia azul"><div class="cena">${folha([[2, 'Caderno universitário', '27,80'], [1, 'Lápis de cor 24 cores', '19,90'], [4, 'Lápis preto nº 2', '3,60'], [1, 'Tesoura sem ponta', '4,90', 'feito'], [2, 'Cola em bastão', '13,80']].map(([q, nome, v, c]) => linhaDe(q, nome, html`<b>${c ? 'já tem' : v}</b>`, c)), 'Material, 4º ano')}
+<div class="duas"><p class="opcao sim">Econômico<strong>${reais(6510)}</strong></p><p class="opcao">Completo<strong>${reais(13570)}</strong></p></div><p class="exemplo">Preços de exemplo.</p></div></div></section>
+<section class="faixa"><h2>Como funciona na sua loja</h2><div class="passos">
+<div><div class="palco azul" aria-hidden="true"><div class="divisoria"><div class="aberta"><b>Escola do bairro</b><div class="turmas"><span>1º ano</span><span>2º ano</span><span>3º ano</span><span>4º ano</span></div></div></div></div><h3>Nós cadastramos tudo</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz.</p></div>
+<div><div class="palco vermelha" aria-hidden="true">${folha([linhaDe(2, 'Caderno'), linhaDe(1, 'Estojo', '', 'feito'), linhaDe(2, 'Cola em bastão')])}</div><h3>A família risca o que já tem</h3><p>Ela toca na turma, risca o que tem em casa e pede o orçamento. Se a escola não estiver lá, manda a foto da lista.</p></div>
+<div><div class="palco azul" aria-hidden="true">${etiqueta([['Nome', 'Carla'], ['Escola', 'Escola do bairro'], ['Total', reais(6510)]])}</div><h3>Você separa e entrega</h3><p>O pedido confirmado chega com nome, escola e valor. O pagamento é direto na sua loja.</p></div></div></section>
+<section class="oferta"><div><h2><span>${precoRedondo(config.priceCents)}</span> pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p><a class="botao" href="/criar-conta">Criar conta grátis</a></div><ul>
+<li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li><li>Cartaz com QR Code para imprimir</li></ul></section>
 <section class="faixa perguntas"><h2>Perguntas comuns</h2>
 <details><summary>O que eu preciso passar para vocês?</summary><p>As listas das escolas que mais aparecem na sua loja e os preços dos itens, em planilha, foto da tabela ou do seu jeito.</p></details>
 <details><summary>O orçamento sai sozinho?</summary><p>Só se você quiser. Ligando a resposta na hora, a família recebe o orçamento assim que pede uma lista com todos os preços preenchidos. Desligada, você confere cada um antes de enviar.</p></details>
@@ -77,14 +85,14 @@ const familiar = (p) => pagina({ lado: 'familia', ...p, corpo: html`<div class="
 const daLoja = (loja) => html`<p class="quem">${loja.nome}</p>`;
 
 const porEscola = (listas) => [...Map.groupBy(listas, (l) => l.escola)];
-export const mandarLista = ({ config, loja, listas = [], podeFoto, erro, texto = '' }) => familiar({
+export const mandarLista = ({ config, loja, listas = [], podeFoto, erro, texto = '', escolas = porEscola(listas) }) => familiar({
   config, titulo: `Mande a sua lista | ${loja.nome}`, previa: `Lista de material na ${loja.nome}`,
   descricao: `${listas.length ? 'Escolha a escola e a turma' : 'Mande a foto da lista'}, marque o que já tem em casa e receba o orçamento.`,
-  corpo: html`${daLoja(loja)}${topo(listas.length ? 'Escolha a escola e peça o orçamento' : 'Mande a lista da escola e receba o orçamento pronto')}${alerta(erro)}
-${listas.length > 0 && html`<form class="folha" method="post" action="/l/${loja.slug}/lista"><h2><label for="lista">Escola e turma</label></h2><select id="lista" name="lista" required><option value="">Escolha na lista</option>${porEscola(listas).map(([escola, turmas]) => html`<optgroup label="${escola}">${turmas.map((l) => html`<option value="${l.id}">${l.turma}, ${escola}</option>`)}</optgroup>`)}</select><button class="cheio">Abrir a lista</button></form><h2 class="outra">Não achou a sua? Mande para a gente</h2>`}
+  corpo: html`${daLoja(loja)}${topo(listas.length ? 'Escolha a escola e a turma' : 'Mande a lista da escola e receba o orçamento pronto', listas.length > 0 && 'A lista já está aqui, com os preços da loja.')}${alerta(erro)}
+${listas.length > 0 && html`<form method="post" action="/l/${loja.slug}/lista">${escolas.length > 6 && html`<div class="campo" data-busca hidden><label for="busca">Buscar a escola</label><input type="text" id="busca" autocomplete="off"></div>`}${escolas.map(([escola, turmas]) => html`<div class="divisoria" data-nome="${escola}"><details name="escola" ${escolas.length < 3 && 'open'}><summary>${escola}<small>${n(turmas.length, 'turma', 'turmas')}</small></summary><div class="turmas">${turmas.map((l) => html`<button class="claro" name="lista" value="${l.id}" aria-label="${l.turma}, ${escola}">${l.turma}</button>`)}</div></details></div>`)}</form><h2 class="outra">Não achou a sua? Mande para a gente</h2>`}
 ${podeFoto ? html`<form class="folha" method="post" action="/l/${loja.slug}" enctype="multipart/form-data" data-enviando="Enviando a foto">
 <h2><label for="fotos">Foto ou PDF da lista</label></h2><p class="nota" id="fotos-dica">Até 4 fotos. Pegue a folha inteira, com boa luz. Se aparecer o nome da criança, cubra.</p>
-<input type="file" id="fotos" name="fotos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple required aria-describedby="fotos-dica"><button class="cheio">Ler a minha lista</button>
+${campoFoto(true)}<button class="cheio">Ler a minha lista</button>
 <p class="nota">A foto é lida por inteligência artificial e fica visível para a papelaria. <a href="/privacidade">Privacidade</a></p></form>` : html`<p class="aviso">A leitura de fotos não está disponível agora. Digite ou cole a lista abaixo.</p>`}
 <form class="folha" method="post" action="/l/${loja.slug}" enctype="multipart/form-data"><h2><label for="texto">${podeFoto ? 'Ou digite a lista' : 'Digite a lista'}</label></h2><p class="nota" id="texto-dica">Um item por linha.</p>
 <textarea id="texto" name="texto" rows="6" maxlength="6000" required aria-describedby="texto-dica">${texto}</textarea><button class="claro cheio">Continuar</button></form>`,
@@ -92,8 +100,8 @@ ${podeFoto ? html`<form class="folha" method="post" action="/l/${loja.slug}" enc
 
 function conferir({ p, erro, valores }) {
   const v = valores ?? p;
-  return html`${topo('Confira e marque o que já tem em casa', `${p.origem && `${p.origem}. `}${n(p.itens.length, 'item encontrado', 'itens encontrados')}. O que você marcar fica fora do orçamento.`)}
-<form method="post" action="/p/${p.id}/pedir"><div class="folha">${alerta(erro)}<ul>${p.itens.map((i, x) => html`<li class="item"><input type="checkbox" id="tenho${x}" name="tenho${x}" value="1" ${i.tenho && 'checked'}><label for="tenho${x}">${i.nome}${naLista(i)}</label>
+  return html`${topo('Risque o que já tem em casa', `${n(p.itens.length, 'item encontrado', 'itens encontrados')}. O que você marcar fica riscado e sai do orçamento.`)}
+<form method="post" action="/p/${p.id}/pedir">${alerta(erro)}<div class="folha pauta"><p class="letra">${p.origem || 'Minha lista'}</p><ul>${p.itens.map((i, x) => html`<li class="item"><input type="checkbox" id="tenho${x}" name="tenho${x}" value="1" ${i.tenho && 'checked'}><label for="tenho${x}">${i.nome}${naLista(i)}</label>
 <input class="qtd" type="number" name="qtd${x}" value="${i.qtd}" min="1" max="999" inputmode="numeric" aria-label="Quantidade de ${i.nome}">
 ${i.coletivo && html`<p class="alerta">Parece item de uso coletivo. Pela lei, escola particular não pode exigir da família. Vale perguntar à escola antes de comprar.</p>`}</li>`)}</ul></div>
 <div class="folha"><div class="campo"><label for="extra">Faltou algum item?</label><p class="nota" id="extra-dica">Um por linha.</p><textarea id="extra" name="extra" rows="2" maxlength="2000" aria-describedby="extra-dica"></textarea><button class="claro" name="acao" value="incluir" formnovalidate>Incluir</button></div>
@@ -106,35 +114,35 @@ function escolher({ p, loja, erro }) {
   const itens = orcaveis(p); const falta = p.itens.filter((i) => i.falta && !i.tenho);
   if (vencido(p)) return html`${topo('Este orçamento venceu', `Os preços valiam até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}. Peça à ${loja.nome} para atualizar.`)}<div class="folha">${externo(zap(loja.whatsapp, `Oi! O orçamento de ${p.familia} venceu. Pode atualizar os preços?`), 'Falar com a papelaria')}</div>`;
   return html`${topo('Seu orçamento ficou pronto', `Escolha uma opção. Se quiser, toque em um preço para trocar só aquele item. Preços válidos até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}.`)}
-<form class="folha" method="post" action="/p/${p.id}/confirmar" data-orcamento>${alerta(erro)}<input type="hidden" name="versao" value="${p.enviado_em}">
-<div class="duas">${[['eco', 'Econômico'], ['comp', 'Completo']].map(([o, t]) => html`<button type="button" class="opcao" data-todos="${o}" aria-pressed="false">${t}<strong>${reais(total(p, o))}</strong></button>`)}</div>
+<form method="post" action="/p/${p.id}/confirmar" data-orcamento>${alerta(erro)}<input type="hidden" name="versao" value="${p.enviado_em}">
+<div class="duas">${[['eco', 'Econômico'], ['comp', 'Completo']].map(([o, t]) => html`<button type="button" class="opcao" data-todos="${o}" aria-pressed="false">${t}<strong>${reais(total(p, o))}</strong></button>`)}</div><div class="folha pauta">
 ${falta.length > 0 && html`<p class="aviso">A papelaria não tem: ${falta.map((i) => i.nome).join(', ')}.</p>`}
-<div class="trocar cab" aria-hidden="true"><span>Valor de cada item</span><span>Econômico</span><span>Completo</span></div>
-<ul>${itens.map((i) => { const x = p.itens.indexOf(i); const [e, c] = [preco(i, 'eco'), preco(i, 'comp')]; return html`<li class="trocar" data-qtd="${i.qtd}"><p>${i.qtd} × ${i.nome}</p>${e === c ? html`<strong>${reais(e * i.qtd)}</strong><input type="hidden" data-unico="${e}">` : html`<fieldset class="par"><legend class="so-leitor">${i.nome}</legend>${[['eco', 'Econômico', e], ['comp', 'Completo', c]].map(([o, t, v]) => html`<label><input type="radio" name="opcao${x}" value="${o}" data-preco="${v}" ${daOpcao(i) === o && 'checked'}><span class="so-leitor">${t}, </span>${semSimbolo(v * i.qtd)}</label>`)}</fieldset>`}</li>`; })}</ul>
+<div class="trocar cab" aria-hidden="true"><span>Já com a quantidade</span><span>Econômico</span><span>Completo</span></div>
+<ul>${itens.map((i) => { const x = p.itens.indexOf(i); const [e, c] = [preco(i, 'eco'), preco(i, 'comp')]; return html`<li class="trocar" data-qtd="${i.qtd}">${qtd(i.qtd)}<p>${i.nome}</p>${e === c ? html`<strong>${reais(e * i.qtd)}</strong><input type="hidden" data-unico="${e}">` : html`<fieldset class="par"><legend class="so-leitor">${i.nome}</legend>${[['eco', 'Econômico', e], ['comp', 'Completo', c]].map(([o, t, v]) => html`<label><input type="radio" name="opcao${x}" value="${o}" data-preco="${v}" ${daOpcao(i) === o && 'checked'}><span class="so-leitor">${t}, </span>${semSimbolo(v * i.qtd)}</label>`)}</fieldset>`}</li>`; })}</ul>
 <p class="nota">Ao confirmar, a papelaria separa o material. O pagamento é na loja, na retirada.</p>
-<div class="fixo lado"><p data-total hidden aria-live="polite"><span>Total</span><strong></strong></p><button>Confirmar pedido</button></div></form>${apagarPedido(p)}`;
+<div class="fixo lado"><p data-total hidden aria-live="polite"><span>Total</span><strong></strong></p><button>Confirmar pedido</button></div></div></form>${apagarPedido(p)}`;
 }
 
 export function pedidoDaFamilia({ config, p, loja, link, erro, valores }) {
   const base = { config, titulo: `Sua lista | ${loja.nome}`, atualizar: ['lendo', 'orcar'].includes(p.etapa) };
-  const falar = (texto, botao) => externo(zap(loja.whatsapp, texto), botao);
-  const soma = () => html`<p class="soma so"><span>Total na retirada</span><span>${reais(total(p, daOpcao))}</span></p>`;
-  const itens = () => html`<ul class="simples">${orcaveis(p).map((i) => html`<li>${i.qtd} × ${i.nome}</li>`)}</ul>`;
+  const falar = (texto, botao, classe) => externo(zap(loja.whatsapp, texto), botao, classe);
+  const itens = () => folha(orcaveis(p).map((i) => linhaDe(i.qtd, i.nome)), p.origem || `Lista de ${p.familia}`);
+  const comprovante = (...mais) => etiqueta([['Nome', p.familia], ['Retirar em', loja.nome], ['Total', reais(total(p, daOpcao))], ...mais]);
   const corpo = {
     lendo: () => html`${topo('Lendo a sua lista', 'Uma lista cheia pode levar até um minuto. Esta página continua sozinha.')}<div class="gira" aria-hidden="true"></div>`,
     erro: () => html`${topo('Não deu para ler a lista', p.erro)}<div class="folha acoes">${p.tentativas < 3 && html`<form method="post" action="/p/${p.id}/reler"><button>Tentar de novo</button></form>`}<a class="botao claro" href="/l/${loja.slug}">Mandar outra foto ou digitar</a></div>`,
     revisando: () => conferir({ p, erro, valores }),
-    orcar: () => html`${topo(`Recebemos, ${p.familia}`, 'A papelaria está conferindo os preços. O orçamento aparece nesta mesma página.')}<div class="folha"><p>Guarde este link ou avise a papelaria agora: a sua mensagem já leva o endereço da lista.</p><div class="acoes">${falar(`Oi! Sou ${p.familia} e mandei minha lista escolar pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div><h2>${n(orcaveis(p).length, 'item pedido', 'itens pedidos')}</h2>${itens()}</div>${apagarPedido(p)}`,
+    orcar: () => html`${topo(`Recebemos, ${p.familia}`, 'A papelaria está conferindo os preços. O orçamento aparece nesta mesma página.')}<div class="folha"><p>Guarde este link ou avise a papelaria agora: a sua mensagem já leva o endereço da lista.</p><div class="acoes">${falar(`Oi! Sou ${p.familia} e mandei minha lista escolar pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div></div>${itens()}${apagarPedido(p)}`,
     enviado: () => escolher({ p, loja, erro }),
-    separar: () => html`${topo('Pedido confirmado', 'A papelaria já pode separar o seu material e vai avisar quando ficar pronto.')}<div class="folha">${soma()}${itens()}<div class="acoes">${falar(`Oi! Sou ${p.familia} e confirmei meu pedido pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div></div>`,
-    pronto: () => html`${topo('Pode vir buscar', `Seu material está separado em nome de ${p.familia}.`)}<div class="folha">${soma()}${loja.endereco && html`<p>${loja.endereco}</p>`}${itens()}<div class="acoes">${falar(`Oi! Sou ${p.familia}, sobre o meu pedido: ${link}`, 'Falar com a papelaria')}</div></div>`,
-    entregue: () => html`${topo('Pedido entregue', 'Boas aulas!')}<div class="folha">${soma()}<a class="botao claro" href="/l/${loja.slug}">Mandar outra lista</a></div>`,
+    separar: () => html`${topo('Pedido confirmado', 'A papelaria já pode separar o seu material e vai avisar quando ficar pronto.')}${comprovante()}<div class="acoes solta">${falar(`Oi! Sou ${p.familia} e confirmei meu pedido pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp', 'botao sobre')}</div>${itens()}`,
+    pronto: () => html`${topo('Pode vir buscar', 'Mostre esta etiqueta no balcão.')}${comprovante(['Endereço', loja.endereco])}<div class="acoes solta">${falar(`Oi! Sou ${p.familia}, sobre o meu pedido: ${link}`, 'Falar com a papelaria', 'botao sobre')}</div>${itens()}`,
+    entregue: () => html`${topo('Pedido entregue', 'Boas aulas!')}${comprovante()}<div class="acoes solta"><a class="botao sobre" href="/l/${loja.slug}">Mandar outra lista</a></div>`,
   }[p.etapa]();
   return familiar({ ...base, corpo: html`${daLoja(loja)}${base.atualizar ? html`<div data-aguardar="/p/${p.id}/status" data-etapa="${p.etapa}">${corpo}</div>` : corpo}` });
 }
 
 /* ---------- Papelaria ---------- */
-const deLoja = (p) => pagina({ lado: 'loja', ...p, corpo: html`<div class="coluna ${p.larga && 'larga'}">${p.corpo}</div>` });
+const deLoja = (p) => pagina({ lado: 'loja', ...p, corpo: html`<div class="coluna ${p.larga && 'larga'} ${p.largura}">${p.corpo}</div>` });
 export function situacao(loja) {
   if (pago(loja)) return `Plano ativo até ${dia(loja.pago_ate)}.`;
   if (loja.pago_ate) return `Seu plano terminou em ${dia(loja.pago_ate)}.`;
@@ -146,13 +154,13 @@ export function painel({ config, loja, pedidos }) {
   const orcar = pedidos.filter((p) => p.etapa === 'orcar').length;
   const grupo = (etapa, titulo, vazio) => {
     const lista = pedidos.filter((p) => p.etapa === etapa);
-    return (lista.length > 0 || vazio) && html`<h2>${titulo}</h2>${lista.length ? html`<ul class="pedidos">${lista.map((p) => { const falta = semPreco(p).length; return html`<li><a href="/painel/p/${p.id}"><span>${p.familia}<small>${p.origem && `${p.origem}. `}${n(orcaveis(p).length, 'item', 'itens')}${etapa === 'orcar' && `, ${falta ? `${falta} sem preço` : 'todos com preço'}`}${vencido(p) && ', venceu'}. ${quando(p.pedido_em)}</small></span><strong>${etapa === 'orcar' ? 'Orçar' : reais(total(p, daOpcao))}</strong></a></li>`; })}</ul>` : html`<p class="nota">${vazio}</p>`}`;
+    return (lista.length > 0 || vazio) && html`<h2>${titulo}${lista.length > 0 && html` <span class="conta">${lista.length}</span>`}</h2>${lista.length ? html`<ul class="fichas">${lista.map((p) => { const falta = semPreco(p).length; return html`<li><a class="${etapa}" href="/painel/p/${p.id}"><b>${p.familia}</b>${p.origem && html`<span>${p.origem}</span>`}<small>${n(orcaveis(p).length, 'item', 'itens')}${etapa === 'orcar' && `, ${falta ? `${falta} sem preço` : 'todos com preço'}`}${vencido(p) && ', venceu'}. ${quando(p.pedido_em)}</small><strong>${etapa === 'orcar' ? 'Orçar' : reais(total(p, daOpcao))}</strong></a></li>`; })}</ul>` : html`<p class="vaga">${vazio}</p>`}`;
   };
   return deLoja({
-    config, loja, menu: '/painel', titulo: `${orcar ? `(${orcar}) ` : ''}Pedidos | Tá na Lista`,
+    config, loja, menu: '/painel', largura: pedidos.length > 0 && 'mesa', titulo: `${orcar ? `(${orcar}) ` : ''}Pedidos | Tá na Lista`,
     corpo: html`${daLoja(loja)}${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : pedidos.length ? 'Tudo orçado' : 'Pronto para receber listas', situacao(loja))}
 <p class="aviso novidade" data-novidades="/painel/novidades" data-atual="${assinatura(pedidos)}" role="status" hidden>Chegou novidade. <a href="/painel">Atualizar os pedidos</a></p>
-${pedidos.length ? html`<div class="folha">${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}${grupo('separar', 'Para separar', 'Nada para separar.')}${grupo('pronto', 'Prontos para retirada')}${grupo('enviado', 'Esperando a família')}${grupo('entregue', 'Entregues')}</div>`
+${pedidos.length ? html`<div class="quadro"><section>${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}</section><section>${grupo('separar', 'Para separar', 'Nada para separar.')}</section><section>${grupo('pronto', 'Prontos para retirada')}${grupo('enviado', 'Esperando a família')}${grupo('entregue', 'Entregues')}</section></div>`
     : html`<div class="folha"><h2>Falta só as famílias saberem</h2><p>Mande o seu link no WhatsApp ou imprima o cartaz com o QR Code. As listas aparecem aqui.</p><div class="acoes"><a class="botao" href="/divulgar">Divulgar a minha loja</a>${externo(`/l/${loja.slug}`, 'Mandar uma lista de teste', 'botao claro')}</div></div>`}`,
   });
 }
@@ -162,7 +170,7 @@ const cabeca = html`<div class="precos cab" aria-hidden="true"><span>Preço de c
 /** Os itens sem preço vêm primeiro: é neles que falta trabalho. O índice continua sendo o da lista guardada. */
 function itensComPreco(todos, tirar) {
   const itens = todos.map((i, x) => ({ i, x })).filter(({ i }) => !i.tenho); const falta = ({ i }) => !i.falta && preco(i, 'eco') === null;
-  const linha = ({ i, x }) => html`<div class="precos ${i.falta ? 'riscado' : preco(i, 'eco') === null && 'sem'}" data-item><span><strong>${i.qtd} × ${i.nome}</strong>${naLista(i)}</span>${doisPrecos(i.nome, i, x)}
+  const linha = ({ i, x }) => html`<div class="precos ${i.falta ? 'riscado' : preco(i, 'eco') === null && 'sem'}" data-item>${qtd(i.qtd)}<span><strong>${i.nome}</strong>${naLista(i)}</span>${doisPrecos(i.nome, i, x)}
 <div class="ajustes"><label><input type="checkbox" name="falta${x}" value="1" ${i.falta && 'checked'}> ${tirar}</label><details><summary>Corrigir item</summary><div class="corrige"><label>Produto<input type="text" name="nome${x}" value="${i.nome}" maxlength="120" list="produtos" autocomplete="off"></label><label>Quantidade<input type="number" name="qtd${x}" value="${i.qtd}" min="1" max="999" inputmode="numeric"></label></div></details></div></div>`;
   const [sem, com] = [itens.filter(falta), itens.filter((v) => !falta(v))];
   return html`${sem.length > 0 && html`<h2>Falta o preço de ${n(sem.length, 'item', 'itens')}</h2>`}<p class="nota">Deixe o completo vazio se você só tiver uma opção.</p>${cabeca}${sem.map(linha)}${sem.length > 0 && com.length > 0 && html`<h2>Confira os outros ${com.length}</h2>`}${com.map(linha)}`;
@@ -172,23 +180,26 @@ const arquivosDe = (p, arquivos) => arquivos.length > 0 && html`<details class="
 export function pedidoDaLoja({ config, loja, p, arquivos, link, precos, erro }) {
   const voltar = html`<p><a class="volta" href="/painel">Voltar aos pedidos</a></p>`;
   const apagar = html`<form method="post" action="/painel/p/${p.id}/apagar" data-confirmar="Apagar este pedido? A família também deixa de ver."><button class="fino">Apagar pedido</button></form>`;
-  const contato = html`<p class="nota">${p.familia}, ${fone(p.whatsapp)}. Pedido em ${quando(p.pedido_em)}.</p>`;
+  const ficha = (...mais) => etiqueta([['Nome', p.familia], ['Escola', p.origem], ['WhatsApp', fone(p.whatsapp)], ['Pedido em', quando(p.pedido_em)], ...mais]);
+  const receber = () => ficha(['Receber', reais(total(p, daOpcao))]);
+  const avisoPronto = `Oi, ${p.familia}! Aqui é da ${loja.nome}. O orçamento da sua lista escolar ficou pronto. Veja e escolha aqui: ${link}`;
+  const avisoRetirar = `Oi, ${p.familia}! Aqui é da ${loja.nome}. Seu material escolar está separado e já pode ser retirado.${loja.endereco ? ` Endereço: ${loja.endereco}.` : ''} Detalhes: ${link}`;
   const pagar = !pago(loja) && !p.enviado_em && loja.envios < 1;
   const telas = {
-    orcar: () => html`${topo(`Lista de ${p.familia}`, `${p.origem && `${p.origem}. `}Os preços que você já usou vêm preenchidos. Confira e envie.`)}${arquivosDe(p, arquivos)}
-<form class="folha" method="post" action="/painel/p/${p.id}/enviar" data-montar data-avisar>${contato}${alerta(erro)}
+    orcar: () => html`${topo('Confira os preços e envie', 'O que você já usou em outra lista vem preenchido.')}${arquivosDe(p, arquivos)}
+<div>${ficha()}<form class="folha pauta" method="post" action="/painel/p/${p.id}/enviar" data-montar data-avisar>${alerta(erro)}
 ${itensComPreco(p.itens, 'Não tenho')}
 <datalist id="produtos">${Object.values(precos).map((v) => html`<option value="${v.nome}"></option>`)}</datalist>
 ${pagar && html`<p class="aviso">Você usou os ${ENVIOS_TESTE} orçamentos grátis. Os preços ficam salvos, e o envio é liberado quando você <a href="/plano">ativar o plano</a>.</p>`}
-<div class="fixo"><div class="duas totais" data-totais hidden><p>Econômico<strong></strong></p><p>Completo<strong></strong></p></div><div class="acoes"><button name="acao" value="enviar">Enviar orçamento</button><button class="claro" name="acao" value="salvar">Salvar</button></div></div></form>
+<div class="fixo"><div class="duas totais" data-totais hidden><p>Econômico<strong></strong></p><p>Completo<strong></strong></p></div><div class="acoes"><button name="acao" value="enviar">Enviar orçamento</button><button class="claro" name="acao" value="salvar">Salvar</button></div></div></form></div>
 ${!p.origem && html`<details class="folha"><summary>Guardar como lista de escola</summary><form method="post" action="/painel/p/${p.id}/guardar"><p class="nota">As próximas famílias dessa turma só precisam escolher a escola. Salve os preços antes.</p>${campo('escola', 'Escola', { max: 80 })}${campo('turma', 'Turma', { max: 80 })}<button class="claro">Guardar lista</button></form></details>`}${apagar}`,
-    enviado: () => html`${p.enviado_em === p.pedido_em ? topo('Respondido na hora', `${p.familia} já recebeu o orçamento na página. Se não confirmar, mande uma mensagem.`) : topo('Agora avise a família', `Orçamento de ${p.familia} pronto. Toque no botão para abrir a conversa com a mensagem escrita.`)}<div class="folha">${externo(zap(p.whatsapp, `Oi, ${p.familia}! Aqui é da ${loja.nome}. O orçamento da sua lista escolar ficou pronto. Veja e escolha aqui: ${link}`), 'Avisar no WhatsApp', 'botao cheio')}
-<div class="duas totais"><p>Econômico<strong>${reais(total(p, 'eco'))}</strong></p><p>Completo<strong>${reais(total(p, 'comp'))}</strong></p></div><p class="nota">${vencido(p) ? 'Este orçamento venceu. Corrija e envie de novo para atualizar.' : `A família pode confirmar até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}. Quando confirmar, o pedido vai para “Para separar”.`}</p>${contato}
+    enviado: () => html`${p.enviado_em === p.pedido_em ? topo('Respondido na hora', `${p.familia} já recebeu o orçamento na página. Se não confirmar, mande uma mensagem.`) : topo('Agora avise a família', `Orçamento de ${p.familia} pronto. Toque no botão para abrir a conversa com a mensagem escrita.`)}${ficha()}<div class="folha">${balao(avisoPronto)}${externo(zap(p.whatsapp, avisoPronto), 'Avisar no WhatsApp', 'botao cheio')}
+<div class="duas totais"><p>Econômico<strong>${reais(total(p, 'eco'))}</strong></p><p>Completo<strong>${reais(total(p, 'comp'))}</strong></p></div><p class="nota">${vencido(p) ? 'Este orçamento venceu. Corrija e envie de novo para atualizar.' : `A família pode confirmar até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}. Quando confirmar, o pedido vai para “Para separar”.`}</p>
 <form method="post" action="/painel/p/${p.id}/reabrir"><button class="claro">Corrigir o orçamento</button></form></div>${apagar}`,
-    separar: () => { const itens = orcaveis(p); return html`${topo(`Separar para ${p.familia}`, html`<span data-feitos>${itens.filter((i) => i.separado).length}</span> de ${itens.length} separados. <span data-salvo role="status"></span>`)}<form class="folha" method="post" action="/painel/p/${p.id}/separar" data-separar>${contato}${alerta(erro)}<ul>${itens.map((i) => { const x = p.itens.indexOf(i); return html`<li class="item"><input type="checkbox" id="sep${x}" name="sep${x}" value="1" ${i.separado && 'checked'}><label for="sep${x}">${i.qtd} × ${i.nome}<small>${preco(i, 'eco') === preco(i, 'comp') ? 'Opção única' : daOpcao(i) === 'eco' ? 'Econômico' : 'Completo'}</small></label><span>${reais(preco(i, daOpcao(i)) * i.qtd)}</span></li>`; })}</ul>
+    separar: () => { const itens = orcaveis(p); return html`${topo('Separe o material', html`<span data-feitos>${itens.filter((i) => i.separado).length}</span> de ${itens.length} separados. <span data-salvo role="status"></span>`)}${ficha()}<form class="folha pauta" method="post" action="/painel/p/${p.id}/separar" data-separar>${alerta(erro)}<ul>${itens.map((i) => { const x = p.itens.indexOf(i); return html`<li class="item"><input type="checkbox" id="sep${x}" name="sep${x}" value="1" ${i.separado && 'checked'}><label for="sep${x}">${i.qtd} × ${i.nome}<small>${preco(i, 'eco') === preco(i, 'comp') ? 'Opção única' : daOpcao(i) === 'eco' ? 'Econômico' : 'Completo'}</small></label><span>${reais(preco(i, daOpcao(i)) * i.qtd)}</span></li>`; })}</ul>
 <p class="soma"><span>Receber na retirada</span><span>${reais(total(p, daOpcao))}</span></p><div class="fixo acoes"><button name="acao" value="pronto">Está tudo separado</button><button class="claro" name="acao" value="salvar">Salvar</button></div></form>`; },
-    pronto: () => html`${topo(`Pronto para ${p.familia}`, 'Avise que o material já pode ser retirado.')}<div class="folha">${externo(zap(p.whatsapp, `Oi, ${p.familia}! Aqui é da ${loja.nome}. Seu material escolar está separado e já pode ser retirado.${loja.endereco ? ` Endereço: ${loja.endereco}.` : ''} Detalhes: ${link}`), 'Avisar no WhatsApp', 'botao cheio')}<p class="soma"><span>Receber na retirada</span><span>${reais(total(p, daOpcao))}</span></p>${contato}<form method="post" action="/painel/p/${p.id}/entregar"><button class="claro">Marcar como entregue</button></form></div>`,
-    entregue: () => html`${topo(`Entregue a ${p.familia}`)}<div class="folha"><p class="soma so"><span>Total</span><span>${reais(total(p, daOpcao))}</span></p>${contato}</div>${apagar}`,
+    pronto: () => html`${topo('Pronto para retirar', 'Avise a família que já pode buscar.')}${receber()}<div class="folha">${balao(avisoRetirar)}${externo(zap(p.whatsapp, avisoRetirar), 'Avisar no WhatsApp', 'botao cheio')}<form method="post" action="/painel/p/${p.id}/entregar"><button class="claro">Marcar como entregue</button></form></div>`,
+    entregue: () => html`${topo('Material entregue')}${receber()}${apagar}`,
   };
   return deLoja({ config, loja, menu: '/painel', larga: p.etapa === 'orcar' && arquivos.length > 0, titulo: `${p.familia} | Tá na Lista`, corpo: html`${voltar}${telas[p.etapa]()}` });
 }
@@ -205,10 +216,10 @@ ${leituras.length > 0 && html`<p class="aviso novidade" data-novidades="/listas/
 <div class="folha"><h2>Fotos em leitura</h2><ul class="simples leituras">${leituras.map((l) => html`<li><strong>${l.nome.replace('|', ', ')}</strong><p>${l.etapa === 'lendo' ? 'Lendo. Pode mandar a próxima.' : l.erro}</p>${l.etapa === 'erro' && html`<div class="acoes">${l.tentativas < 3 && html`<form method="post" action="/p/${l.id}/reler"><button class="claro">Tentar de novo</button></form>`}<form method="post" action="/p/${l.id}/apagar"><button class="fino">Descartar</button></form></div>`}</li>`)}</ul></div>`}
 ${sem > 0 && html`<p class="aviso">${n(sem, 'lista tem item sem preço', 'listas têm itens sem preço')}. <a href="/listas/precos">Preencher todos de uma vez</a></p>`}
 <details class="folha" ${(!todas.length || v.escola || erros.length > 0) && 'open'}><summary>Cadastrar uma lista</summary><form method="post" action="/listas/foto" enctype="multipart/form-data" data-enviando="Enviando"><div class="titulos"><div class="campo"><label for="escola">Escola</label><input type="text" id="escola" name="escola" value="${v.escola ?? ''}" maxlength="80" required autocomplete="off" list="escolas"></div><div class="campo"><label for="turma">Turma</label><input type="text" id="turma" name="turma" value="${v.turma ?? ''}" maxlength="80" required autocomplete="off"></div></div><datalist id="escolas">${porEscola(todas).map(([e]) => html`<option value="${e}"></option>`)}</datalist>
-${podeFoto && html`<div class="campo"><label for="fotos">Foto ou PDF</label><p class="nota" id="fotos-dica">Até 4 fotos da mesma lista.</p><input type="file" id="fotos" name="fotos" accept="image/jpeg,image/png,image/webp,application/pdf" multiple aria-describedby="fotos-dica"></div>`}
+${podeFoto && html`<div class="campo"><label for="fotos">Foto ou PDF</label><p class="nota" id="fotos-dica">Até 4 fotos da mesma lista.</p>${campoFoto(false)}</div>`}
 <div class="campo"><label for="itens">${podeFoto ? 'Ou digite os itens' : 'Itens'}</label><p class="nota" id="itens-dica">Um por linha, com a quantidade na frente.</p><textarea id="itens" name="itens" rows="4" maxlength="6000" ${!podeFoto && 'required'} aria-describedby="itens-dica">${v.itens ?? ''}</textarea></div><button>Cadastrar lista</button></form></details>
-${todas.length > 0 && html`<div class="folha escolas">${porEscola(todas).map(([escola, turmas]) => { const falta = turmas.filter(faltaPreco).length; return html`<details ${todas.length < 7 && 'open'}><summary>${escola}<small>${n(turmas.length, 'turma', 'turmas')}, ${falta ? `${falta} com item sem preço` : turmas.length === 1 ? 'pronta' : 'todas prontas'}</small></summary><ul class="pedidos">${turmas.map((l) => html`<li><a href="/listas/${l.id}"><span>${l.turma}<small>${n(l.itens.length, 'item', 'itens')}</small></span><strong>${faltaPreco(l) ? `${faltaPreco(l)} sem preço` : 'Pronta'}</strong></a></li>`)}</ul></details>`; })}</div>
-<form class="folha" method="post" action="/listas/na-hora"><h2>Resposta na hora</h2><label class="chave"><input type="checkbox" name="na_hora" value="1" ${loja.na_hora ? 'checked' : ''}> Enviar o orçamento sozinho quando a lista estiver pronta</label><p class="nota">Vale só para listas de escola com todos os preços. Os preços enviados valem por ${VALIDADE_DIAS} dias: ligue apenas se a tabela e o estoque estiverem em dia.</p><button class="claro">Salvar</button></form>`}
+${todas.length > 0 && html`${porEscola(todas).map(([escola, turmas]) => { const falta = turmas.filter(faltaPreco).length; return html`<div class="divisoria"><details ${todas.length < 7 && 'open'}><summary>${escola}<small>${n(turmas.length, 'turma', 'turmas')}, ${falta ? `${falta} com item sem preço` : turmas.length === 1 ? 'pronta' : 'todas prontas'}</small></summary><ul class="pedidos">${turmas.map((l) => html`<li><a href="/listas/${l.id}"><span>${l.turma}<small>${n(l.itens.length, 'item', 'itens')}</small></span><strong>${faltaPreco(l) ? `${faltaPreco(l)} sem preço` : 'Pronta'}</strong></a></li>`)}</ul></details></div>`; })}
+<form class="folha depois" method="post" action="/listas/na-hora"><h2>Resposta na hora</h2><label class="chave"><input type="checkbox" name="na_hora" value="1" ${loja.na_hora ? 'checked' : ''}> Enviar o orçamento sozinho quando a lista estiver pronta</label><p class="nota">Vale só para listas de escola com todos os preços. Os preços enviados valem por ${VALIDADE_DIAS} dias: ligue apenas se a tabela e o estoque estiverem em dia.</p><button class="claro">Salvar</button></form>`}
 <details class="folha"><summary>Cadastrar várias de uma vez</summary><form method="post" action="/listas"><label for="varias">Listas</label><p class="nota" id="varias-dica">Comece cada lista com uma linha assim: # Escola | Turma. A mesma escola e turma substitui a anterior.</p><textarea id="varias" name="varias" rows="8" required aria-describedby="varias-dica" placeholder="# Colégio Exemplo | 4º ano&#10;2 cadernos universitários&#10;1 tesoura sem ponta"></textarea><button>Cadastrar listas</button></form></details>
 ${todas.length > 0 && html`<details class="folha"><summary>Copiar todas as listas</summary><p class="nota">Sem os preços. Guarde como cópia de segurança.</p>${copiar(escreverListas(todas), 'Copiar', 'Listas em texto')}</details>`}`,
   });
@@ -224,7 +235,7 @@ export const umaLista = ({ config, loja, l, foto, precos, salvo }) => {
   return deLoja({
     config, loja, menu: '/listas', larga: Boolean(foto), titulo: `${l.turma}, ${l.escola} | Tá na Lista`,
     corpo: html`<p><a class="volta" href="/listas">Voltar às listas</a></p>${topo(`${l.turma}, ${l.escola}`, falta ? `${n(falta, 'item está', 'itens estão')} sem preço. O preço digitado aqui vale para todas as listas.` : 'Todos os itens têm preço.')}${salvo && html`<p class="aviso" role="status">Lista salva.</p>`}${foto && arquivosDe(foto, foto.arquivos)}
-<form class="folha" method="post" action="/listas/${l.id}" data-montar data-avisar>${itensComPreco(l.itens, 'Tirar da lista')}
+<form class="folha pauta" method="post" action="/listas/${l.id}" data-montar data-avisar>${itensComPreco(l.itens, 'Tirar da lista')}
 <datalist id="produtos">${Object.values(precos).map((v) => html`<option value="${v.nome}"></option>`)}</datalist>
 <div class="campo"><label for="extra">Acrescentar itens</label><p class="nota" id="extra-dica">Um por linha.</p><textarea id="extra" name="extra" rows="2" maxlength="2000" aria-describedby="extra-dica"></textarea></div><div class="fixo"><div class="duas totais" data-totais hidden><p>Econômico<strong></strong></p><p>Completo<strong></strong></p></div><div class="acoes"><button>Salvar lista</button></div></div></form>
 <form method="post" action="/listas/${l.id}/apagar" data-confirmar="Apagar esta lista? Os preços continuam guardados."><button class="fino">Apagar lista</button></form>`,
@@ -247,8 +258,8 @@ const convite = (loja, link) => `Já está com a lista de material? Escolha a es
 export const divulgar = ({ config, loja, link }) => deLoja({
   config, loja, menu: '/divulgar', titulo: 'Divulgar | Tá na Lista',
   corpo: html`${topo('Faça as famílias chegarem', 'O link é seu e não muda.')}
-<div class="folha"><h2>No WhatsApp</h2><p>Coloque no status, na mensagem automática e nos grupos.</p>${copiar(`${convite(loja, link)}`, 'Copiar mensagem', 'Mensagem pronta')}<div class="acoes">${externo(`https://wa.me/?text=${encodeURIComponent(convite(loja, link))}`, 'Abrir o WhatsApp')}</div></div>
-<div class="folha"><h2>No balcão</h2><p>Um cartaz de uma página com o seu QR Code.</p><div class="acoes"><a class="botao" href="/divulgar/cartaz">Abrir o cartaz</a>${externo(`/l/${loja.slug}`, 'Ver o que a família vê', 'botao claro')}</div></div>`,
+<div class="folha"><h2>No WhatsApp</h2><p>Coloque no status, na mensagem automática e nos grupos.</p><div class="balao"><img src="/cartao.png" alt="Imagem que aparece junto com o link" width="1200" height="630"><p>${loja.nome}</p></div>${copiar(`${convite(loja, link)}`, 'Copiar mensagem', 'Mensagem pronta')}<div class="acoes">${externo(`https://wa.me/?text=${encodeURIComponent(convite(loja, link))}`, 'Abrir o WhatsApp')}</div></div>
+<div class="folha balcao"><div class="miniatura" aria-hidden="true"><b>Chegou com a lista da escola?</b><img src="/divulgar/qr.svg" alt="" width="96" height="96"></div><div><h2>No balcão</h2><p>Um cartaz de uma página com o seu QR Code, para o balcão e para a porta.</p></div><div class="acoes"><a class="botao" href="/divulgar/cartaz">Abrir o cartaz</a>${externo(`/l/${loja.slug}`, 'Ver o que a família vê', 'botao claro')}</div></div>`,
 });
 export const cartaz = ({ config, loja, link }) => pagina({
   config, loja, lado: 'loja cartaz', menu: '/divulgar', titulo: `Cartaz | ${loja.nome}`,

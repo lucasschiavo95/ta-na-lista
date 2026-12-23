@@ -28,10 +28,11 @@ const ASSETS = {
   '/fonts/kalam.woff2': ['public/fonts/kalam.woff2', 'font/woff2'],
   '/exemplo/app.js': ['demo/app.js', JS],
   '/exemplo/logica.js': ['src/logica.js', JS],
+  '/exemplo/estilo.css': ['public/estilo.css', 'text/css; charset=utf-8'],
 };
 for (const [url, [path, type]] of Object.entries(ASSETS)) ASSETS[url] = { type, body: ler(path) };
 const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg">');
-const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const SEGURANCA = {
   'content-security-policy': CSP,
   'strict-transport-security': 'max-age=31536000',

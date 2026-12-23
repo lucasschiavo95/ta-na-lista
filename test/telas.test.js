@@ -59,9 +59,9 @@ test('percurso completo no celular e telas no computador', async () => {
   if (FOTOS) { await familia.evaluate(() => scrollTo(0, 0)); await familia.screenshot({ path: `${FOTOS}/s-orcamento.png` }); }
   await familia.click('text=Confirmar pedido'); await familia.waitForSelector('text=Pedido confirmado'); assert.match(await familia.textContent('main'), /180,50/); await ver(familia, 'confirmado');
 
-  await loja.goto(`${a.base}/painel`); await loja.click('text=Carla'); await loja.waitForSelector('text=Separar para Carla'); await ver(loja, 'separar');
+  await loja.goto(`${a.base}/painel`); await loja.click('text=Carla'); await loja.waitForSelector('text=Separe o material'); await ver(loja, 'separar');
   for (const c of await loja.locator('[name^=sep]').all()) await c.check();
-  await loja.click('text=Está tudo separado'); await loja.waitForSelector('text=Pronto para Carla'); await ver(loja, 'pronto');
+  await loja.click('text=Está tudo separado'); await loja.waitForSelector('text=Pronto para retirar'); await ver(loja, 'pronto');
   await familia.reload().catch(() => {}); await familia.waitForSelector('text=Pode vir buscar'); await familia.waitForLoadState(); await ver(familia, 'buscar');
   for (const p of ['precos', 'plano', 'loja']) { await loja.goto(`${a.base}/${p}`); await ver(loja, p); }
   await loja.goto(`${a.base}/precos`); await loja.fill('#busca', 'tesou'); assert.equal(await loja.locator('[data-nome]:visible').count(), 1);
@@ -69,10 +69,10 @@ test('percurso completo no celular e telas no computador', async () => {
   a.pix.status = 'PAID'; await loja.waitForSelector('text=Está tudo pago', { timeout: 12_000 });
 
   // A lista vira de escola, e a família seguinte recebe o orçamento sem esperar a loja.
-  await a.pedir('papelaria-girassol', '2 cadernos universitários 96 folhas\n1 tesoura\n1 globo terrestre'); await loja.goto(`${a.base}/painel`); await loja.click('.pedidos a'); await loja.click('text=Guardar como lista de escola'); await loja.fill('#escola', 'Colégio Modelo'); await loja.fill('#turma', '4º ano'); await loja.click('button:has-text("Guardar lista")');
+  await a.pedir('papelaria-girassol', '2 cadernos universitários 96 folhas\n1 tesoura\n1 globo terrestre'); await loja.goto(`${a.base}/painel`); await loja.click('.fichas a'); await loja.click('text=Guardar como lista de escola'); await loja.fill('#escola', 'Colégio Modelo'); await loja.fill('#turma', '4º ano'); await loja.click('button:has-text("Guardar lista")');
   await loja.waitForSelector('text=1 item está sem preço'); await ver(loja, 'lista'); await loja.fill('[name=eco2]', '59,90'); await loja.click('text=Salvar lista'); await loja.waitForSelector('text=Todos os itens têm preço');
   await loja.click('text=Voltar às listas'); await loja.check('[name=na_hora]'); await loja.click('.chave ~ button'); await ver(loja, 'listas'); assert.ok(await loja.isChecked('[name=na_hora]'));
-  await familia.goto(`${a.base}/l/papelaria-girassol`); await ver(familia, 'escolher-escola'); await familia.selectOption('#lista', { label: '4º ano, Colégio Modelo' }); await familia.click('text=Abrir a lista'); await familia.waitForSelector('text=Colégio Modelo, 4º ano');
+  await familia.goto(`${a.base}/l/papelaria-girassol`); await ver(familia, 'escolher-escola'); await familia.click('button:text-is("4º ano")'); await familia.waitForSelector('text=Colégio Modelo, 4º ano');
   await familia.fill('#familia', 'Dora'); await familia.fill('#whatsapp', '11955550103'); await familia.click('text=Pedir orçamento'); await familia.waitForSelector('text=Seu orçamento ficou pronto'); assert.match(await familia.textContent('[data-total]'), /92,60/); await ver(familia, 'na-hora');
   // A papelaria cadastra outra turma por foto, confere com a imagem do lado e completa os preços de uma vez.
   await loja.goto(`${a.base}/listas`); await loja.click('text=Cadastrar uma lista'); await loja.fill('#escola', 'Colégio Modelo'); await loja.fill('#turma', '5º ano'); await loja.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await loja.click('button:text-is("Cadastrar lista")');
@@ -94,10 +94,16 @@ test('percurso completo no celular e telas no computador', async () => {
 });
 
 test('com a política de segurança ligada, os scripts das páginas funcionam', async () => {
-  const a = await subir(); await a.loja();
+  const a = await subir(); const ana = await a.loja();
+  for (const escola of ['Colégio Ágape', 'Escola B', 'Escola C', 'Escola D', 'Escola E', 'Escola F', 'Escola G']) { const f = new FormData(); f.set('escola', escola); f.set('turma', '1º ano'); f.set('itens', '1 caderno'); await ana.post('/listas/foto', f); }
   const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {});
   const p = await navegador.newPage(); const erros = []; p.on('console', (m) => m.type() === 'error' && erros.push(m.text())); p.on('pageerror', (e) => erros.push(e.message));
-  await p.goto(`${a.base}/exemplo/`); await p.click('text=Testar com esta lista'); await p.waitForSelector('text=Confira e marque');
+  await p.goto(`${a.base}/exemplo/`); await p.click('text=Testar com esta lista'); await p.waitForSelector('text=Risque o que');
+  // Com muitas escolas aparece a busca, e a foto escolhida é mostrada antes de enviar.
+  await p.goto(`${a.base}/l/papelaria-da-ana`); await p.fill('#busca', 'agape'); assert.equal(await p.locator('.divisoria:visible').count(), 1);
+  await p.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await p.waitForFunction(() => document.querySelector('.visor img')?.naturalWidth > 0);
+  if (FOTOS) await p.screenshot({ path: `${FOTOS}/s-busca-e-foto.png`, fullPage: true });
+  await p.click('.divisoria:visible summary'); await p.click('button:visible:text-is("1º ano")'); await p.waitForSelector('text=Colégio Ágape, 1º ano');
   await p.goto(`${a.base}/l/papelaria-da-ana`); await p.fill('#texto', '1 caderno'); await p.click('text=Continuar'); await p.waitForSelector('text=1 item encontrado');
   assert.deepEqual(erros, []);
   await navegador.close(); a.close();

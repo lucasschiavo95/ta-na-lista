@@ -100,7 +100,7 @@ test('orçar: o que falta preço vem primeiro, sem trocar o preço de item', asy
   const a = await subir(); const ana = await a.loja();
   await ana.post('/precos', { 'eco:tesoura': '5', 'comp:tesoura': '' });
   const id = await a.pedir(ana.slug, '1 tesoura\n1 globo terrestre\n1 tesoura sem ponta infantil azul\n1 ábaco');
-  const t = await ana.texto(`/painel/p/${id}`); const nomes = [...t.matchAll(/data-item><span><strong>1 × ([^<]+)/g)].map((m) => m[1]);
+  const t = await ana.texto(`/painel/p/${id}`); const nomes = [...t.matchAll(/data-item><span class="q">1 ×<\/span><span><strong>([^<]+)/g)].map((m) => m[1]);
   const campos = [...t.matchAll(/name="eco(\d+)"/g)].map((m) => Number(m[1])); const { itens } = a.db.pedido(id);
   assert.deepEqual(nomes, campos.map((x) => itens[x].nome), 'cada campo pertence ao item ao lado'); assert.match(t, /Falta o preço de/); assert.ok(itens[campos.at(-1)].codigo === 'tesoura');
   a.close();
