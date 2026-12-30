@@ -131,3 +131,16 @@ test('resumo do painel: conta o que foi enviado e soma só o que a família conf
   assert.match(t, /Enviados<\/dt><dd>2</); assert.match(t, /Viraram pedido<\/dt><dd>1</); assert.match(t, /Soma<\/dt><dd>R\$ 30,00</);
   a.close();
 });
+
+test('aviso no balcão: só o que pede ação, uma vez, e só da própria loja', async () => {
+  const a = await subir(); const ana = await a.loja(); const bia = await a.loja('bia@loja.com', 'Papelaria da Bia');
+  const ver = async (quem, desde) => (await quem.get(`/painel/novidades?desde=${desde}`)).json();
+  const antes = Date.now(); const x = await a.pedir(ana.slug, '2 cadernos\n1 tesoura'); await new Promise((ok) => { setTimeout(ok, 5); });
+  const r = await ver(ana, antes); assert.deepEqual(r.novos, [{ id: `${x}-lista`, nome: 'Carla', link: `/painel/p/${x}`, titulo: 'Lista nova de Carla', texto: '2 itens' }]);
+  assert.deepEqual((await ver(ana, r.agora)).novos, [], 'a mesma lista não avisa de novo'); assert.deepEqual((await ver(bia, antes)).novos, []); assert.deepEqual((await ver(ana, 'x')).novos, []);
+  a.db.mudar(x, ['orcar'], (p) => { p.itens.forEach((i) => { i.eco = 1000; i.comp = 1500; }); }); a.db.enviar(x);
+  const meio = Date.now(); assert.deepEqual((await ver(ana, antes)).novos, [], 'enviar o orçamento não avisa a própria loja');
+  await a.visita.post(`/p/${x}/confirmar`, { versao: a.db.pedido(x).enviado_em, opcao0: 'eco', opcao1: 'eco' }); await new Promise((ok) => { setTimeout(ok, 5); });
+  const [c, ...resto] = (await ver(ana, meio)).novos; assert.equal(resto.length, 0); assert.equal(c.titulo, 'Carla confirmou o pedido'); assert.match(c.texto, /^2 itens para separar, R\$\s30,00$/);
+  a.close();
+});

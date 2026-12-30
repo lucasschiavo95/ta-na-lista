@@ -174,3 +174,29 @@ test('tropeços de quem usa no celular', async () => {
   await p.click('text=Confirmar pedido'); await p.waitForSelector('text=O pedido ainda não foi confirmado');
   await navegador.close(); a.close();
 });
+
+test('aviso no balcão: aparece em qualquer tela, toca uma vez e o painel se atualiza sozinho', async () => {
+  const a = await subir(); const ana = await a.loja();
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {});
+  const c = await navegador.newContext({ viewport: { width: 1280, height: 800 } }); const [nome, valor] = ana.cookie.split('='); await c.addCookies([{ name: nome, value: valor, url: a.base }]);
+  await c.addInitScript(() => { window.notas = 0; const antigo = AudioContext.prototype.createOscillator; AudioContext.prototype.createOscillator = function criar() { window.notas++; return antigo.call(this); }; });
+  const erros = []; const abrir = async (u) => { const p = await c.newPage(); p.setDefaultTimeout(8000); p.on('pageerror', (e) => erros.push(e.message)); await p.goto(a.base + u); return p; };
+  const olhar = (p) => p.evaluate(() => { dispatchEvent(new Event('online')); }); const notas = (p) => p.evaluate(() => window.notas);
+  for (const n of ['Bia', 'Caio', 'Davi', 'Enzo', 'Gil', 'Hugo', 'Iara']) await a.pedir(ana.slug, '1 caderno', { familia: n });
+  const p = await abrir('/painel'); await p.waitForTimeout(1200); assert.equal(await p.locator('.chegou').count(), 0, 'o que já está na tela não vira aviso');
+  // Sem ligar o som, o aviso é só visual. A busca que a pessoa estava digitando continua.
+  await p.fill('#busca', 'jú'); await a.pedir(ana.slug, '2 cadernos', { familia: 'Júlia' }); await olhar(p);
+  await p.waitForSelector('.chegou:has-text("Lista nova de Júlia")'); assert.match(await p.title(), /^🔔 Lista nova de Júlia/); assert.equal(await notas(p), 0);
+  assert.equal(await p.inputValue('#busca'), 'jú'); assert.equal(await p.evaluate(() => document.activeElement.id), 'busca'); assert.equal(await p.locator('.fichas li:visible').innerText().then((t) => /Júlia/.test(t)), true); assert.match(await p.innerText('h1'), /8 listas/);
+  await p.keyboard.press('End'); assert.doesNotMatch(await p.title(), /🔔/); await p.click('[aria-label="Fechar aviso"]'); assert.equal(await p.locator('.chegou').count(), 0);
+  // Liga o som: toca na hora, para a pessoa conferir. Depois toca em outra tela da loja, e só em uma das abas.
+  await p.check('[data-som]'); await p.waitForFunction(() => window.notas === 3); await p.click('text=Ouvir'); await p.waitForFunction(() => window.notas === 6);
+  await p.goto(`${a.base}/precos`); await p.click('h1'); await p.waitForTimeout(1200); const q = await abrir('/listas'); await q.click('h1'); await q.waitForTimeout(1200); assert.equal(await notas(p) + await notas(q), 0);
+  await a.pedir(ana.slug, '3 cadernos', { familia: 'Lia' }); await olhar(p); await p.waitForSelector('.chegou:has-text("Lia")'); await olhar(q); await q.waitForSelector('.chegou:has-text("Lia")'); assert.equal(await notas(p) + await notas(q), 3);
+  assert.deepEqual(await p.evaluate(`${axe.source}; axe.run().then((r) => r.violations.map((v) => v.id))`), []); await q.close();
+  await p.click('.chegou >> text=Abrir'); await p.waitForSelector('text=Lia'); assert.match(p.url(), /painel\/p\//);
+  // Muita coisa de uma vez vira um aviso só, e quem saiu da conta fica sabendo que os avisos pararam.
+  await p.waitForTimeout(1200); for (const n of ['M', 'N', 'O', 'P']) await a.pedir(ana.slug, '1 caderno', { familia: `${n}aria` }); await olhar(p); await p.waitForSelector('text=4 novidades nos pedidos'); assert.match(await p.innerText('.chegou'), /Maria, Naria, Oaria e mais 1/); assert.equal(await p.locator('.chegou').count(), 1);
+  await c.clearCookies(); await olhar(p); await p.waitForSelector('text=Você saiu da conta');
+  assert.deepEqual(erros, []); await navegador.close(); a.close();
+});

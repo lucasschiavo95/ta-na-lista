@@ -369,7 +369,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
 
     /* Papelaria */
     ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); return page(views.painel({ config, loja: db.loja(id), pedidos: db.pedidos(id) })); }],
-    ['GET', /^\/painel\/novidades$/, (req) => { const pedidos = db.pedidos(exigirLoja(req).id); return json({ atual: views.assinatura(pedidos), orcar: pedidos.filter((p) => p.etapa === 'orcar').length }); }],
+    ['GET', /^\/painel\/novidades$/, (req, _, __, url) => {
+      const pedidos = db.pedidos(exigirLoja(req).id); const agora = Date.now(); const desde = Number(url.searchParams.get('desde')) || agora;
+      return json({ atual: views.assinatura(pedidos), agora, novos: views.novidades(pedidos, desde, agora) });
+    }],
     ['GET', /^\/painel\/p\/([\w-]+)$/, (req, id) => {
       const { loja, p } = meuPedido(req, id);
       if (p.etapa === 'orcar') { // preços aprendidos depois que a lista chegou

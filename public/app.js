@@ -128,16 +128,108 @@ if (espera) {
   setTimeout(olhar, 1500);
 }
 
-/* Painel: avisa quando chega lista nova ou a família confirma. */
+/* Uma leitura de fotos terminou. */
 const novidade = $('[data-novidades]');
 if (novidade) setInterval(async () => {
   try {
-    const { atual, orcar } = await (await fetch(novidade.dataset.novidades)).json();
-    if (atual === novidade.dataset.atual) return;
-    novidade.hidden = false;
-    document.title = novidade.dataset.titulo ?? `${orcar ? `(${orcar}) ` : ''}Novidade nos pedidos`;
+    if ((await (await fetch(novidade.dataset.novidades)).json()).atual === novidade.dataset.atual) return;
+    novidade.hidden = false; document.title = novidade.dataset.titulo;
   } catch { /* tenta na próxima */ }
 }, 15_000);
+
+/* Aviso no balcão: em qualquer tela da loja, mostra a lista que chegou e o pedido confirmado, com som se a loja quiser. */
+const guardado = { ler: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, por: (k, v) => { try { localStorage.setItem(k, v); } catch { /* navegação privada */ } } };
+const avisos = $('[data-avisos]');
+if (avisos) {
+  // Entre uma página e outra, continua de onde a anterior parou. Depois de um tempo fechado, começa do zero: o painel já mostra tudo.
+  let desde = Number(avisos.dataset.desde); const parou = Number(guardado.ler('avisos-ate')); if (parou && parou < desde && desde - parou < 5 * 60_000) desde = parou;
+  const tituloDaPagina = () => document.title.replace(/^🔔 [^|]*\| /, '');
+  let audio; let repetir; let falhas = 0; const chegaram = [];
+
+  const tocar = () => {
+    if (audio?.state !== 'running') return;
+    [[0, 660], [.16, 880], [.32, 1320]].forEach(([quando, tom]) => {
+      const o = audio.createOscillator(); const g = audio.createGain(); const t = audio.currentTime + quando;
+      o.type = 'triangle'; o.frequency.value = tom; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.5, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .5);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + .55);
+    });
+  };
+  const mostrarSom = () => {
+    const chave = $('[data-som]'); if (!chave) return;
+    const ligado = guardado.ler('som') === '1'; const preso = ligado && audio?.state !== 'running';
+    chave.checked = ligado; $('[data-ouvir]').hidden = !ligado;
+    $('[data-som-nota]').textContent = preso ? 'O navegador pausou o som. Clique em qualquer lugar da página para voltar.' : 'Deixe o Tá na Lista aberto no computador do balcão.';
+  };
+  const ligarSom = async () => {
+    if (guardado.ler('som') !== '1') return;
+    try { audio ??= new AudioContext(); audio.onstatechange = mostrarSom; if (audio.state !== 'running') await Promise.race([audio.resume(), new Promise((ok) => { setTimeout(ok, 400); })]); } catch { /* navegador sem som */ }
+    mostrarSom();
+  };
+  // Alguém está no computador: o som para de repetir e volta a funcionar, se o navegador tinha pausado.
+  const chegouGente = () => { clearInterval(repetir); document.title = tituloDaPagina(); if (audio?.state !== 'running') ligarSom(); };
+  for (const e of ['pointerdown', 'keydown']) addEventListener(e, chegouGente);
+  document.addEventListener('change', async (e) => {
+    if (!e.target.matches('[data-som]')) return;
+    guardado.por('som', e.target.checked ? '1' : '0'); clearInterval(repetir); mostrarSom();
+    if (e.target.checked) { await ligarSom(); tocar(); try { await Notification.requestPermission(); } catch { /* sem aviso do sistema */ } }
+  });
+  document.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-ouvir]')) { await ligarSom(); tocar(); }
+    const fechar = e.target.closest('[data-fechar]'); if (fechar) { chegaram.length = 0; desenhar(); }
+  });
+
+  const el = (tag, props, ...filhos) => { const x = Object.assign(document.createElement(tag), props); x.append(...filhos); return x; };
+  const cartao = (titulo, texto, link, acao) => {
+    const fechar = el('button', { type: 'button', className: 'claro', textContent: '×', ariaLabel: 'Fechar aviso' }); fechar.dataset.fechar = '';
+    return el('div', { className: 'chegou' }, el('p', {}, el('strong', { textContent: titulo }), el('span', { textContent: texto })), el('a', { className: 'botao', href: link, textContent: acao }), fechar);
+  };
+  // Um cartão só, mesmo com muita coisa chegando: não pode cobrir o trabalho de quem está no balcão.
+  const juntos = (lista) => { const nomes = [...new Set(lista.map((c) => c.nome))]; return lista.length === 1 ? lista[0] : { titulo: `${lista.length} novidades nos pedidos`, texto: nomes.slice(0, 3).join(', ') + (nomes.length > 3 ? ` e mais ${nomes.length - 3}` : ''), link: '/painel' }; };
+  function desenhar(parado) {
+    const c = chegaram.length > 0 && juntos(chegaram);
+    avisos.replaceChildren(...(parado ? [parado] : c ? [cartao(c.titulo, c.texto, c.link, chegaram.length > 1 ? 'Ver' : 'Abrir')] : []));
+  }
+  function avisarBalcao(novos) {
+    chegaram.push(...novos); desenhar();
+    document.title = `🔔 ${chegaram.length > 1 ? `${chegaram.length} novidades` : chegaram[0].titulo} | ${tituloDaPagina()}`;
+    // Com o site aberto em duas abas, só uma toca.
+    const ultimo = novos.at(-1).id; if (guardado.ler('avisos-ultimo') === ultimo) return;
+    guardado.por('avisos-ultimo', ultimo); tocar();
+    clearInterval(repetir); let vezes = 0; repetir = setInterval(() => { tocar(); if (++vezes === 2) clearInterval(repetir); }, 30_000);
+    if (document.hidden && guardado.ler('som') === '1') try {
+      const c = juntos(novos);
+      const aviso = new Notification(c.titulo, { body: c.texto, icon: '/icone.svg', tag: ultimo }); aviso.onclick = () => { focus(); location.href = c.link; };
+    } catch { /* sem permissão ou sem suporte: fica o som e o título */ }
+  }
+
+  /* No painel, os pedidos se atualizam sem recarregar: a busca e o som continuam como estavam. */
+  async function renovarPainel() {
+    const nova = new DOMParser().parseFromString(await (await fetch('/painel')).text(), 'text/html'); const [de, para] = [$('main > .coluna'), $('main > .coluna', nova)];
+    if (!para || !$('[data-avisos]', nova)) return;
+    const foco = document.activeElement; const volta = de.contains(foco) && (foco.id ? `#${foco.id}` : foco.matches('a[href]') ? `a[href="${foco.getAttribute('href')}"]` : foco.matches('[data-som]') ? '[data-som]' : null); const texto = $('#busca')?.value ?? ''; const cursor = foco.id === 'busca' && foco.selectionStart;
+    de.replaceWith(para); avisos.dataset.atual = $('[data-avisos]', nova).dataset.atual;
+    if (!document.title.startsWith('🔔')) document.title = nova.title;
+    ligarBusca(texto); mostrarSom();
+    if (volta) $(volta, para)?.focus({ preventScroll: true }); if (cursor !== false) $('#busca')?.setSelectionRange(cursor, cursor);
+  }
+
+  let olhando = false;
+  const olhar = async () => {
+    if (olhando) return; olhando = true;
+    try {
+      const r = await fetch(`${avisos.dataset.avisos}?desde=${desde}`);
+      if (r.redirected) { clearInterval(relogio); desenhar(cartao('Você saiu da conta', 'Entre de novo para receber os avisos.', '/entrar', 'Entrar')); return; }
+      if (!r.ok) throw new Error(r.status);
+      const { atual, agora, novos } = await r.json();
+      if (falhas >= 3) desenhar(); falhas = 0;
+      desde = agora; guardado.por('avisos-ate', agora);
+      if (location.pathname === '/painel' && atual !== avisos.dataset.atual) await renovarPainel().catch(() => { /* fica como estava; tenta na próxima */ });
+      if (novos.length) avisarBalcao(novos);
+    } catch { if (++falhas === 3) desenhar(cartao('Os avisos pararam', 'Confira a internet deste computador.', location.href, 'Tentar de novo')); } finally { olhando = false; }
+  };
+  const relogio = setInterval(olhar, 10_000); addEventListener('online', olhar); document.addEventListener('visibilitychange', () => { if (!document.hidden) olhar(); });
+  setTimeout(olhar, 800); ligarSom(); mostrarSom();
+}
 
 /* Cara da loja: a amostra muda na hora, e o logotipo é diminuído antes de enviar. */
 const aparencia = $('[data-aparencia]');
@@ -261,12 +353,14 @@ if (daqui) (async () => {
   $('.topo').after(cartao);
 })();
 
-const busca = $('#busca');
-if (busca) {
+ligarBusca();
+function ligarBusca(texto = '') {
+  const busca = $('#busca'); if (!busca) return;
   busca.closest('[data-busca]').hidden = false;
   const liso = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   busca.addEventListener('input', () => { for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim())); });
   busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  if (texto) { busca.value = texto; busca.dispatchEvent(new Event('input')); }
 }
 
 // O aviso de erro não pode ficar fora da tela nem atrás da barra fixa. Fica por último, quando a página já tem a altura final.
