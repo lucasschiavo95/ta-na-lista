@@ -55,6 +55,14 @@ test('ignora títulos e guarda o que não conhece', () => {
   assert.equal(lerLinha('Caderno 96 folhas').qtd, 1);
 });
 
+test('texto copiado de um papel: linhas quebradas e tabela em colunas', () => {
+  const ler = (l) => lerTexto(l).map((i) => `${i.qtd} ${i.nome}`);
+  assert.deepEqual(ler('LISTA DE MATERIAL ESCOLAR 2027\n04 cadernos universitários capa dura,\n96 folhas (Português, Matemática,\nCiências e História)\n01 caderno de desenho espiral grande\n96 folhas\n01 caixa de lápis de cor com\n24 cores\n100 folhas de papel sulfite A4\n1 tesoura sem ponta (com\nnome gravado)\n01 pasta plástica com\nelástico\nPágina 1 de 2'),
+    ['4 Caderno universitário 96 folhas', '1 Caderno de desenho grande', '1 Lápis de cor 24 cores', '1 Papel sulfite A4 (100 folhas)', '1 Tesoura sem ponta', '1 Pasta com aba elástico']);
+  assert.deepEqual(ler('QUANT. MATERIAL\n02\nCadernos brochurão 96 folhas\n01\nEstojo\n12\nLápis preto nº 2'), ['2 Caderno brochurão 96 folhas', '1 Estojo', '12 Lápis preto nº 2']);
+  assert.deepEqual(ler('2 cadernos,\n1 estojo,\n4 lápis'), ['2 Caderno universitário 96 folhas', '1 Estojo', '4 Lápis preto nº 2']);
+});
+
 test('listas do jeito que chegam pelo WhatsApp', () => {
   const ler = (l) => lerTexto(l).map((i) => `${i.qtd} ${i.nome}`);
   const casos = [

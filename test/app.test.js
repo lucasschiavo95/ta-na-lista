@@ -197,6 +197,14 @@ test('configuração, telefone, limite e páginas públicas', async () => {
   a.close();
 });
 
+test('sem a chave de leitura, nenhuma página promete ler foto', async () => {
+  const semFoto = await subir({ leitor: null }); const comFoto = await subir({}); const ana = await semFoto.loja();
+  for (const c of ['/', '/termos', '/privacidade', `/l/${ana.slug}`]) { const t = await (await semFoto.visita.get(c)).text(); assert.doesNotMatch(t, /leituras? de foto|manda a foto|Mande a foto|com a foto do lado|Anthropic|>false</, c); }
+  for (const c of ['/plano', '/divulgar', '/listas']) assert.doesNotMatch(await ana.texto(c), /leituras? (de foto|usada)|mande a foto/, c);
+  assert.match(await (await semFoto.visita.get(`/l/${ana.slug}`)).text(), /Google Lens/); assert.match(await (await comFoto.visita.get('/')).text(), /300 leituras de foto/);
+  semFoto.close(); comFoto.close();
+});
+
 test('reiniciar no meio de uma leitura libera a nova tentativa e devolve a leitura', () => {
   const arquivo = join(mkdtempSync(join(tmpdir(), 'tnl-')), 'a.db');
   let db = openDb(arquivo); const loja = db.criarLoja({ nome: 'Loja', email: 'a@a.com', senha: 'x', whatsapp: '11955550100', endereco: '' });

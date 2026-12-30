@@ -92,6 +92,7 @@ async function envio(req) {
 const resumo = (s) => createHash('sha256').update(s).digest();
 
 export function createApp({ config, db, leitor = null, payments = null, log = console }) {
+  config = { ...config, fotos: Boolean(leitor) }; // sem a chave de leitura, o site não promete ler fotos
   const limitador = createLimitador();
   const fila = createFila();
   const ultimaConsulta = new Map();

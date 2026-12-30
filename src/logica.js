@@ -132,7 +132,7 @@ export function reconhecer(texto) {
 
 const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b|fls?\b\.?|blocos? (?=de folhas)|potes?\b|tubos?\b|rolos?\b|frascos?\b|jogos?\b|estojos? (?=(de|com) (\d+ )?(lapis|giz|canet|hidro))|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
 /** O que vem junto da lista e não é material: recado, saudação e livro com editora. */
-const RECADO = /^(obs.*\bnao\b|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b/;
+const RECADO = /^(obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b/;
 const NUMEROS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12 };
 /** Tira o que o WhatsApp e a escola põem antes do item: emoji, marcador, asterisco de negrito e "a)". */
 const semEnfeite = (l) => l.replace(/(\d)\uFE0F?\u20E3/g, '$1) ').replace(/[*_~]/g, '').replace(/^[^\p{L}\p{N}(]+/u, '').replace(/^[a-z]\)\s+/i, '').replace(/^meia d[uú]zia (de )?/i, '6 ').replace(/^(uma |1 )?d[uú]zia (de )?/i, '12 ').trim();
@@ -242,8 +242,21 @@ export function montarItem({ linha, nome, qtd, id }) {
 }
 
 /** Lista digitada ou colada, uma linha por item (ou separada por ponto e vírgula). */
+/* O texto copiado de um papel (Google Lens, câmera do iPhone, PDF) quebra o item em várias linhas. */
+const MEDIDA_SOLTA = /^\d+\s*(folhas?|fls?\.?|cores|mat[eé]rias?|cm|mm|ml|g|kg|gramas?|metros?)\s*([,.(].*)?$/i;
+const FICOU_ABERTA = /(\s(com|c\/|sem|de|da|do|para|em|e|ou|tipo|tamanho)|[-–/])$/i;
+function juntarLinhas(linhas) {
+  const saida = []; let abertas = 0;
+  for (const l of linhas.map((x) => x.trim()).filter(Boolean)) {
+    const antes = saida.at(-1); const parentese = antes && antes.lastIndexOf('(') > antes.lastIndexOf(')') && abertas < 3;
+    const continua = antes && (parentese || /^\d{1,3}$/.test(antes) || (/[a-zà-ú]{2}/i.test(antes) && (MEDIDA_SOLTA.test(l) || FICOU_ABERTA.test(antes))));
+    if (continua) { saida[saida.length - 1] = `${antes} ${l}`; abertas = parentese ? abertas + 1 : 0; } else { saida.push(l); abertas = 0; }
+  }
+  return saida;
+}
+
 export function lerTexto(texto) {
-  return String(texto).split(/[\n;]+/).map(semEnfeite).filter((l) => /[a-zà-ú]{2}/i.test(l))
+  return juntarLinhas(String(texto).split(/[\n;]+/)).map(semEnfeite).filter((l) => /[a-zà-ú]{2}/i.test(l))
     .filter((l) => !RECADO.test(normal(l)) && (reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':'))))
     .flatMap(separarItens).slice(0, 120).map((l) => montarItem(lerLinha(l)));
 }
