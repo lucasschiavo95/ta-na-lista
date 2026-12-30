@@ -1,6 +1,6 @@
 import { renderSVG } from 'uqr';
 import { html } from './html.js';
-import { DAY, ENVIOS_TESTE, GUARDAR_DIAS, RASCUNHO_DIAS, VALIDADE_DIAS, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
+import { DAY, ENVIOS_TESTE, GUARDAR_DIAS, RASCUNHO_DIAS, VALIDADE_DIAS, fechadoNaLoja, feitoNaLoja, pago, pediuDeNovo, temEmail } from './db.js';
 import { escreverListas, escreverTabela, linhaRepetida, orcaveis, preco, reais, semPreco, semSimbolo, somarItens, total } from './logica.js';
 
 const FUSO = 'America/Sao_Paulo';
@@ -10,7 +10,13 @@ const n = (q, um, muitos) => `${q.toLocaleString('pt-BR')} ${q === 1 ? um : muit
 const fone = (d) => d.replace(/^(\d\d)(\d+)(\d{4})$/, '($1) $2-$3');
 const zap = (numero, texto) => `https://wa.me/55${numero}?text=${encodeURIComponent(texto)}`;
 export const daOpcao = (i) => i.opcao ?? 'eco';
-export const vencido = (p, agora = Date.now()) => p.etapa === 'enviado' && p.enviado_em + VALIDADE_DIAS * DAY < agora;
+const valeAte = (p) => p.enviado_em + VALIDADE_DIAS * DAY;
+export const vencido = (p, agora = Date.now()) => p.etapa === 'enviado' && valeAte(p) < agora;
+/** Hoje e amanhã em palavras: é o que decide se vale mandar um lembrete agora. */
+export const prazo = (p, agora = Date.now()) => { const d = dia(valeAte(p)); return vencido(p, agora) ? `venceu em ${d.slice(0, 5)}` : d === dia(agora) ? 'vence hoje' : d === dia(agora + DAY) ? 'vence amanhã' : `vale até ${d.slice(0, 5)}`; };
+const respondidoNaHora = (p) => p.enviado_em === p.pedido_em;
+/** Falta a loja abrir a conversa. Quem recebeu na página, ou estava no balcão, já viu o orçamento. */
+const faltaAvisar = (p) => Boolean(p.whatsapp) && !p.avisado_em && (p.etapa === 'pronto' || (p.etapa === 'enviado' && !vencido(p) && !respondidoNaHora(p) && !feitoNaLoja(p)));
 
 const naLista = (i) => !linhaRepetida(i) && html`<small>Na lista: ${i.linha}</small>`;
 
@@ -84,7 +90,7 @@ export const inicio = ({ config }) => pagina({
 <div class="campo"><label for="loja">Nome da papelaria</label><input type="text" id="loja" name="loja" maxlength="60" autocomplete="organization"></div>${escolherCor('azul')}<button>Abrir o exemplo da minha loja</button></div>
 <div class="previa celular cor-azul" data-previa aria-hidden="true"><div class="casa"><strong>Sua papelaria</strong></div><div class="faixa-previa"><b>Escolha a escola e a turma</b></div>${[['Colégio do bairro', '3º ano', '4º ano'], ['Escola da rua de trás', '1º ano', '2º ano']].map(([e, ...ts]) => html`<div class="divisoria"><div><b>${e}</b><div class="turmas">${ts.map((x) => html`<span class="botao claro">${x}</span>`)}</div></div></div>`)}</div></form></section>
 <section class="oferta"><div><h2><span>${precoRedondo(config.priceCents)}</span> pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p><a class="botao sobre" href="/criar-conta">Criar conta grátis</a></div><ul>
-<li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>Produto em falta sai dos orçamentos</li>${config.fotos && html`<li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li>`}<li>Página com o seu logotipo, a sua cor e o seu horário</li><li>Um link para cada turma, para mandar no grupo de pais</li><li>Aviso com som quando chega uma lista</li><li>Atendimento no balcão, com orçamento impresso</li><li>Cartaz com QR Code para imprimir</li></ul></section>
+<li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>Produto em falta sai dos orçamentos</li>${config.fotos && html`<li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li>`}<li>Página com o seu logotipo, a sua cor e o seu horário</li><li>Um link para cada turma, para mandar no grupo de pais</li><li>Aviso com som quando chega uma lista</li><li>Atendimento no balcão, com orçamento impresso</li><li>Lembrete pronto para quem ainda não confirmou</li><li>Cartaz com QR Code para imprimir</li></ul></section>
 <section class="faixa perguntas"><h2>Perguntas comuns</h2>
 <details><summary>Já faço isso pelo WhatsApp. Por que mudar?</summary><p>Se chegam poucas listas, talvez você não precise. O Tá na Lista ajuda quando a mesma lista se repete: ela é cadastrada uma vez, e cada família da turma se atende.</p></details>
 <details><summary>Preciso trocar o meu sistema de caixa?</summary><p>Não. O Tá na Lista funciona ao lado dele. Ele não controla o estoque nem emite nota.</p></details>
@@ -150,8 +156,8 @@ ${falta.length > 0 && html`<p class="aviso">${semEstoque}: ${falta.map((i) => i.
 <div class="fixo lado"><p data-total hidden aria-live="polite"><span>Total</span><strong></strong></p><button>${botao}</button></div></div></form>`;
 }
 function escolher({ p, loja, erro }) {
-  if (vencido(p)) return html`${topo('Este orçamento venceu', `Os preços valiam até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}. Peça à ${loja.nome} para atualizar.`)}<div class="folha">${externo(zap(loja.whatsapp, `Oi! O orçamento de ${p.familia} venceu. Pode atualizar os preços?`), 'Falar com a papelaria')}</div>`;
-  return html`${topo('Seu orçamento ficou pronto', `Escolha uma opção. Se quiser, toque em um preço para trocar só aquele item. Preços válidos até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}.`)}
+  if (vencido(p)) return html`${topo('Este orçamento venceu', `Os preços valiam até ${dia(valeAte(p))}. A sua lista continua guardada.`)}<div class="folha"><div class="acoes"><form method="post" action="/p/${p.id}/renovar"><button>Pedir os preços de hoje</button></form>${externo(zap(loja.whatsapp, `Oi! O orçamento de ${p.familia} venceu. Pode atualizar os preços?`), 'Falar com a papelaria', 'botao claro')}</div></div>${apagarPedido(p)}`;
+  return html`${topo('Seu orçamento ficou pronto', `Escolha uma opção. Se quiser, toque em um preço para trocar só aquele item. Preços válidos até ${dia(valeAte(p))}.`)}
 ${opcoes({ p, erro, action: `/p/${p.id}/confirmar`, botao: 'Confirmar pedido', nota: 'Ao confirmar, a papelaria separa o material. O pagamento é na loja, na retirada.' })}${apagarPedido(p)}`;
 }
 
@@ -190,12 +196,12 @@ export const novidades = (pedidos, desde, ate) => {
   const novo = (quandoFoi) => quandoFoi >= desde && quandoFoi < ate;
   return pedidos.flatMap((p) => {
     const link = `/painel/p/${p.id}`; const itens = n(orcaveis(p).length, 'item', 'itens');
-    if (p.etapa === 'orcar' && !feitoNaLoja(p) && novo(p.pedido_em)) return { id: `${p.id}-lista`, nome: p.familia, link, titulo: `Lista nova de ${p.familia}`, texto: [p.origem, itens].filter(Boolean).join(', ') };
+    if (p.etapa === 'orcar' && (!feitoNaLoja(p) || pediuDeNovo(p)) && novo(p.pedido_em)) return { id: `${p.id}-lista${pediuDeNovo(p) ? `-${p.pedido_em}` : ''}`, nome: p.familia, link, titulo: pediuDeNovo(p) ? `${p.familia} pediu preços novos` : `Lista nova de ${p.familia}`, texto: [p.origem, itens].filter(Boolean).join(', ') };
     if (p.etapa === 'separar' && !fechadoNaLoja(p) && novo(p.confirmado_em)) return { id: `${p.id}-confirmado`, nome: p.familia, link, titulo: `${p.familia} confirmou o pedido`, texto: `${itens} para separar, ${reais(total(p, daOpcao))}` };
     return [];
   });
 };
-export const assinatura = (pedidos) => pedidos.map((p) => p.id.slice(0, 6) + p.etapa).join('.');
+export const assinatura = (pedidos) => pedidos.map((p) => p.id.slice(0, 6) + p.etapa + (p.avisado_em ? 1 : '')).join('.');
 
 /** O que o link já rendeu: a papelaria vê o resultado sem fazer conta. */
 const resumo = (pedidos) => {
@@ -216,15 +222,16 @@ function primeirosPassos({ loja, listas, faltam }) {
 }
 export function painel({ config, loja, pedidos, listas = 0, faltam = 0 }) {
   const orcar = pedidos.filter((p) => p.etapa === 'orcar').length;
-  const grupo = (etapa, titulo, vazio) => {
-    const lista = pedidos.filter((p) => p.etapa === etapa);
-    return (lista.length > 0 || vazio) && html`<h2>${titulo}${lista.length > 0 && html` <span class="conta">${lista.length}</span>`}</h2>${lista.length ? html`<ul class="fichas">${lista.map((p) => { const falta = semPreco(p).length; return html`<li data-nome="${p.familia} ${p.origem} ${p.whatsapp}"><a class="${etapa}" href="/painel/p/${p.id}"><b>${p.familia}</b>${p.origem && html`<span>${p.origem}</span>`}<small>${n(orcaveis(p).length, 'item', 'itens')}${etapa === 'orcar' && `, ${falta ? `${falta} sem preço` : 'todos com preço'}`}${vencido(p) && ', venceu'}. ${quando(p.pedido_em)}</small><strong>${etapa === 'orcar' ? 'Orçar' : reais(total(p, daOpcao))}</strong></a></li>`; })}</ul>` : html`<p class="vaga">${vazio}</p>`}`;
-  };
+  // O que ainda dá para fechar fica à vista, com o que vence antes em cima. O que já passou fica recolhido.
+  const esperando = pedidos.filter((p) => p.etapa === 'enviado' && !vencido(p)).sort((a, b) => a.enviado_em - b.enviado_em); const vencendo = esperando.filter((p) => /^vence /.test(prazo(p))).length;
+  const antigos = (id, titulo, lista) => lista.length > 0 && html`<details class="antigos" id="${id}"><summary><h2>${titulo} <span class="conta">${lista.length}</span></h2></summary>${fichas(id === 'vencidos' ? 'enviado' : 'entregue', lista)}</details>`;
+  const grupo = (etapa, titulo, vazio, lista = pedidos.filter((p) => p.etapa === etapa)) => (lista.length > 0 || vazio) && html`<h2>${titulo}${lista.length > 0 && html` <span class="conta">${lista.length}</span>`}</h2>${etapa === 'enviado' && vencendo > 0 && html`<p class="nota">${n(vencendo, 'orçamento vence', 'orçamentos vencem')} até amanhã.</p>`}${lista.length ? fichas(etapa, lista) : html`<p class="vaga">${vazio}</p>`}`;
+  const fichas = (etapa, lista) => html`<ul class="fichas">${lista.map((p) => { const falta = semPreco(p).length; return html`<li data-nome="${p.familia} ${p.origem} ${p.whatsapp}"><a class="${etapa}" href="/painel/p/${p.id}"><b>${p.familia}</b>${p.origem && html`<span>${p.origem}</span>`}<small>${n(orcaveis(p).length, 'item', 'itens')}${etapa === 'orcar' && `, ${falta ? `${falta} sem preço` : 'todos com preço'}`}${p.etapa === 'enviado' ? `, ${prazo(p)}` : `. ${quando(p.pedido_em)}`}</small>${(faltaAvisar(p) || pediuDeNovo(p)) && html`<em class="falta-avisar">${pediuDeNovo(p) ? 'Pediu preços novos' : 'Falta avisar'}</em>`}<strong>${etapa === 'orcar' ? 'Orçar' : reais(total(p, daOpcao))}</strong></a></li>`; })}</ul>`;
   return deLoja({
     config, loja, menu: '/painel', atual: assinatura(pedidos), largura: pedidos.length > 0 && 'mesa', titulo: `${orcar ? `(${orcar}) ` : ''}Pedidos | Tá na Lista`,
     corpo: html`${daLoja(loja)}${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : pedidos.length ? 'Tudo orçado' : listas ? 'Pronto para receber listas' : 'Vamos montar a sua loja', situacao(loja))}
 ${(pedidos.length > 0 || listas > 0) && html`<div class="acoes solta"><a class="botao" href="/balcao">Atender no balcão</a></div>`}${resumo(pedidos)}${pedidos.length > 0 && som}${pedidos.length > 6 && html`<div class="campo procurar" data-busca hidden><label for="busca">Buscar por nome, escola ou telefone</label><input type="text" id="busca" autocomplete="off"></div>`}
-${pedidos.length ? html`<div class="quadro"><section>${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}</section><section>${grupo('separar', 'Para separar', 'Nada para separar.')}${pedidos.filter((p) => p.etapa === 'separar').length > 1 && html`<p class="juntos"><a class="botao claro" href="/painel/itens">Somar os itens de todos</a></p>`}</section><section>${grupo('pronto', 'Prontos para retirada', 'Nada pronto ainda.')}${grupo('enviado', 'Esperando a família')}${grupo('entregue', 'Entregues')}</section></div>`
+${pedidos.length ? html`<div class="quadro"><section>${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}</section><section>${grupo('separar', 'Para separar', 'Nada para separar.')}${pedidos.filter((p) => p.etapa === 'separar').length > 1 && html`<p class="juntos"><a class="botao claro" href="/painel/itens">Somar os itens de todos</a></p>`}</section><section>${grupo('pronto', 'Prontos para retirada', 'Nada pronto ainda.')}${grupo('enviado', 'Esperando a família', '', esperando)}${antigos('vencidos', 'Vencidos', pedidos.filter((p) => vencido(p)).reverse())}${antigos('entregues', 'Entregues', pedidos.filter((p) => p.etapa === 'entregue').reverse())}</section></div>`
     : html`${primeirosPassos({ loja, listas, faltam })}${som}`}`,
   });
 }
@@ -258,31 +265,36 @@ export function pedidoDaLoja({ config, loja, p, arquivos, link, precos, erro }) 
   const receber = () => ficha(['Receber', reais(total(p, daOpcao))]);
   const avisoPronto = `Oi, ${p.familia}! Aqui é da ${loja.nome}. O orçamento da sua lista escolar ficou pronto. Veja e escolha aqui: ${link}`;
   const avisoRetirar = `Oi, ${p.familia}! Aqui é da ${loja.nome}. Seu material escolar está separado e já pode ser retirado.${loja.endereco ? ` Endereço: ${loja.endereco}.` : ''}${loja.horario ? ` Horário: ${loja.horario.replace(/\.$/, '')}.` : ''} Detalhes: ${link}`;
+  const avisoLembrete = `Oi, ${p.familia}! Aqui é da ${loja.nome}. O orçamento da lista${p.origem ? ` (${p.origem})` : ' escolar'} está guardado e os preços valem até ${dia(valeAte(p))}. Veja e confirme aqui: ${link}`;
+  /** Abre a conversa e anota o horário, para outra pessoa da equipe não avisar de novo. */
+  const avisar = (texto, botao, classe = 'botao cheio') => html`${externo(zap(p.whatsapp, texto), botao, `${classe} avisar`)}<p class="nota" data-avisado="/painel/p/${p.id}/avisei" role="status">${p.avisado_em && `Conversa aberta em ${quando(p.avisado_em)}.`}</p>`;
+  const jaViu = respondidoNaHora(p) || Boolean(p.avisado_em);
+  const venceu = () => html`${topo('Este orçamento venceu', `Os preços valiam até ${dia(valeAte(p))}. Renove para ${p.familia} poder confirmar.`)}${ficha()}<div class="folha"><p>Os itens ficam os mesmos, com os preços e as faltas que estão na sua tabela hoje.</p><form method="post" action="/painel/p/${p.id}/renovar"><button class="cheio">Renovar com os preços de hoje</button></form>${corrigir()}</div>${apagar}`;
   const papel = () => !vencido(p) && html`<a class="botao claro" href="/painel/p/${p.id}/papel">Imprimir o orçamento</a>`;
   const corrigir = () => html`<form method="post" action="/painel/p/${p.id}/reabrir"><button class="claro">Corrigir o orçamento</button></form>`;
   const pagar = !pago(loja) && !p.enviado_em && loja.envios < 1;
   const telas = {
-    orcar: () => html`${feitoNaLoja(p) ? topo('Confira os preços', 'Depois, as duas opções aparecem para mostrar ao cliente.') : topo('Confira os preços e envie', 'O que você já usou em outra lista vem preenchido.')}${arquivosDe(p, arquivos)}
+    orcar: () => html`${feitoNaLoja(p) ? topo('Confira os preços', 'Depois, as duas opções aparecem para mostrar ao cliente.') : topo('Confira os preços e envie', pediuDeNovo(p) ? `O orçamento tinha vencido, e ${p.familia} pediu os preços de hoje.` : 'O que você já usou em outra lista vem preenchido.')}${arquivosDe(p, arquivos)}
 <div>${ficha()}<form class="folha pauta" method="post" action="/painel/p/${p.id}/enviar" data-montar data-avisar>${alerta(erro)}
 ${itensComPreco(p.itens, 'Não tenho')}
 <datalist id="produtos">${Object.values(precos).map((v) => html`<option value="${v.nome}"></option>`)}</datalist>
 ${pagar && html`<p class="aviso">Você usou os ${ENVIOS_TESTE} orçamentos grátis. Os preços ficam salvos, e o envio é liberado quando você <a href="/plano">ativar o plano</a>.</p>`}
 <div class="fixo"><div class="duas totais" data-totais hidden><p>Econômico<strong></strong></p><p>Completo<strong></strong></p></div><div class="acoes"><button name="acao" value="enviar">${feitoNaLoja(p) ? 'Ver o orçamento' : 'Enviar orçamento'}</button><button class="claro" name="acao" value="salvar">Salvar</button></div></div></form></div>
 ${!p.origem && html`<details class="folha"><summary>Guardar como lista de escola</summary><form method="post" action="/painel/p/${p.id}/guardar"><p class="nota">As próximas famílias dessa turma só precisam escolher a escola. Salve os preços antes.</p>${campo('escola', 'Escola', { max: 80 })}${campo('turma', 'Turma', { max: 80 })}<button class="claro">Guardar lista</button></form></details>`}${apagar}`,
-    enviado: () => (feitoNaLoja(p) ? html`${topo(`Orçamento de ${p.familia}`, `Mostre as duas opções. Dá para trocar item por item.${p.origem && ` ${p.origem}.`}`)}${fechamento({ p })}
-<div class="folha"><h2>Vai pensar em casa?</h2><p>No papel vai um QR Code, para confirmar pelo celular até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}.</p><div class="acoes">${papel()}${p.whatsapp && externo(zap(p.whatsapp, avisoPronto), 'Mandar no WhatsApp', 'botao claro')}</div>${corrigir()}</div>${apagar}` : html`${p.enviado_em === p.pedido_em ? topo('Respondido na hora', `${p.familia} já recebeu o orçamento na página. Se não confirmar, mande uma mensagem.`) : topo('Agora avise a família', `Orçamento de ${p.familia} pronto. Toque no botão para abrir a conversa com a mensagem escrita.`)}${ficha()}<div class="folha">${balao(avisoPronto)}${externo(zap(p.whatsapp, avisoPronto), 'Avisar no WhatsApp', 'botao cheio')}
-<div class="duas totais"><p>Econômico<strong>${reais(total(p, 'eco'))}</strong></p><p>Completo<strong>${reais(total(p, 'comp'))}</strong></p></div><p class="nota">${vencido(p) ? 'Este orçamento venceu. Corrija e envie de novo para atualizar.' : `A família pode confirmar até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}. Quando confirmar, o pedido vai para “Para separar”.`}</p>
-<div class="acoes">${!vencido(p) && html`<a class="botao claro" href="/painel/p/${p.id}/fechar">Confirmar pelo cliente</a>${papel()}`}</div>${corrigir()}</div>${apagar}`),
+    enviado: () => (vencido(p) ? venceu() : feitoNaLoja(p) ? html`${topo(`Orçamento de ${p.familia}`, `Mostre as duas opções. Dá para trocar item por item.${p.origem && ` ${p.origem}.`}`)}${fechamento({ p })}
+<div class="folha"><h2>Vai pensar em casa?</h2><p>No papel vai um QR Code, para confirmar pelo celular até ${dia(valeAte(p))}.</p><div class="acoes">${papel()}${p.whatsapp && avisar(jaViu ? avisoLembrete : avisoPronto, jaViu ? 'Lembrar no WhatsApp' : 'Mandar no WhatsApp', 'botao claro')}</div>${corrigir()}</div>${apagar}` : html`${p.avisado_em ? topo('Esperando a resposta', `O orçamento de ${p.familia} ${prazo(p)}. Se não confirmar, mande um lembrete.`) : jaViu ? topo('Respondido na hora', `${p.familia} já recebeu o orçamento na página. Se não confirmar, mande um lembrete.`) : topo('Agora avise a família', `Orçamento de ${p.familia} pronto. Toque no botão para abrir a conversa com a mensagem escrita.`)}${ficha()}<div class="folha">${balao(jaViu ? avisoLembrete : avisoPronto)}${avisar(jaViu ? avisoLembrete : avisoPronto, jaViu ? 'Lembrar no WhatsApp' : 'Avisar no WhatsApp')}
+<div class="duas totais"><p>Econômico<strong>${reais(total(p, 'eco'))}</strong></p><p>Completo<strong>${reais(total(p, 'comp'))}</strong></p></div><p class="nota">A família pode confirmar até ${dia(valeAte(p))}. Quando confirmar, o pedido vai para “Para separar”.</p>
+<div class="acoes"><a class="botao claro" href="/painel/p/${p.id}/fechar">Confirmar pelo cliente</a>${papel()}</div>${corrigir()}</div>${apagar}`),
     separar: () => { const itens = orcaveis(p); return html`${topo('Separe o material', html`<span data-feitos>${itens.filter((i) => i.separado).length}</span> de ${itens.length} separados. <span data-salvo role="status"></span>`)}${ficha()}<div class="acoes solta"><button type="button" class="claro" data-imprimir hidden>Imprimir para separar</button>${fechadoNaLoja(p) && html`<form method="post" action="/painel/p/${p.id}/entregar" data-confirmar="O cliente já levou o material?"><button class="claro">Já entreguei</button></form>`}</div><form class="folha pauta" method="post" action="/painel/p/${p.id}/separar" data-separar>${alerta(erro)}<ul>${itens.map((i) => { const x = p.itens.indexOf(i); return html`<li class="item"><input type="checkbox" id="sep${x}" name="sep${x}" value="1" ${i.separado && 'checked'}><label for="sep${x}">${i.qtd} × ${i.nome}<small>${preco(i, 'eco') === preco(i, 'comp') ? 'Opção única' : daOpcao(i) === 'eco' ? 'Econômico' : 'Completo'}</small></label><span>${reais(preco(i, daOpcao(i)) * i.qtd)}</span></li>`; })}</ul>
 <p class="soma"><span>Receber na retirada</span><span>${reais(total(p, daOpcao))}</span></p><div class="fixo acoes"><button name="acao" value="pronto">Está tudo separado</button><button class="claro" name="acao" value="salvar">Salvar</button></div></form>`; },
-    pronto: () => html`${topo('Pronto para retirar', p.whatsapp ? 'Avise a família que já pode buscar.' : 'Este pedido não tem WhatsApp. Entregue quando o cliente voltar.')}${receber()}<div class="folha">${p.whatsapp && html`${balao(avisoRetirar)}${externo(zap(p.whatsapp, avisoRetirar), 'Avisar no WhatsApp', 'botao cheio')}`}<form method="post" action="/painel/p/${p.id}/entregar"><button class="${p.whatsapp && 'claro'}">Marcar como entregue</button></form></div>`,
+    pronto: () => html`${topo('Pronto para retirar', p.whatsapp ? 'Avise a família que já pode buscar.' : 'Este pedido não tem WhatsApp. Entregue quando o cliente voltar.')}${receber()}<div class="folha">${p.whatsapp && html`${balao(avisoRetirar)}${avisar(avisoRetirar, p.avisado_em ? 'Avisar de novo' : 'Avisar no WhatsApp')}`}<form method="post" action="/painel/p/${p.id}/entregar"><button class="${p.whatsapp && 'claro'}">Marcar como entregue</button></form></div>`,
     entregue: () => html`${topo('Material entregue')}${receber()}${apagar}`,
   };
   return deLoja({ config, loja, menu: '/painel', larga: p.etapa === 'orcar' && arquivos.length > 0, titulo: `${p.familia} | Tá na Lista`, corpo: html`${voltar}${telas[p.etapa]()}` });
 }
 
 /* ----- Balcão ----- */
-const fechamento = ({ p, erro }) => (vencido(p) ? html`<p class="aviso">Este orçamento venceu em ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}. Corrija para atualizar os preços.</p>`
+const fechamento = ({ p, erro }) => (vencido(p) ? html`<p class="aviso">Este orçamento venceu em ${dia(valeAte(p))}. Corrija para atualizar os preços.</p>`
   : opcoes({ p, erro, action: `/painel/p/${p.id}/fechar`, botao: 'Fechar pedido', nota: 'Ao fechar, o pedido vai para “Para separar”.', semEstoque: 'Em falta na loja' }));
 export const fecharPedido = ({ config, loja, p, erro }) => deLoja({
   config, loja, menu: '/painel', titulo: `${p.familia} | Tá na Lista`,
@@ -315,7 +327,7 @@ export function orcamentoImpresso({ config, loja, p, link }) {
     config, loja, lado: 'loja', menu: '/painel', titulo: `Orçamento de ${p.familia} | ${loja.nome}`,
     corpo: html`<div class="imprimir acoes"><button type="button" data-imprimir hidden>Imprimir</button><a class="botao claro" href="/painel/p/${p.id}">Voltar ao pedido</a></div>
 <article class="papel cor-${loja.cor}"><header>${logo(loja)}<div><p class="nome-da-loja">${loja.nome}</p><p>${[loja.endereco, loja.horario, `WhatsApp ${fone(loja.whatsapp)}`].filter(Boolean).map((v) => html`<span>${v}</span>`)}</p></div></header>
-<h1>Orçamento de ${p.familia}</h1><p>${p.origem && `${p.origem}. `}Preços válidos até ${dia(p.enviado_em + VALIDADE_DIAS * DAY)}.</p>
+<h1>Orçamento de ${p.familia}</h1><p>${p.origem && `${p.origem}. `}Preços válidos até ${dia(valeAte(p))}.</p>
 <table><thead><tr><th scope="col">Qtd.</th><th scope="col">Item</th><th scope="col">Econômico</th><th scope="col">Completo</th></tr></thead><tbody>${orcaveis(p).map((i) => html`<tr><td>${i.qtd}</td><th scope="row">${i.nome}</th><td>${valor(i, 'eco')}</td><td>${valor(i, 'comp')}</td></tr>`)}</tbody><tfoot><tr><td></td><th scope="row">Total</th><td>${reais(total(p, 'eco'))}</td><td>${reais(total(p, 'comp'))}</td></tr></tfoot></table>
 ${falta.length > 0 && html`<p>Em falta na loja: ${falta.map((i) => i.nome).join(', ')}.</p>`}
 <div class="confirme"><img src="data:image/svg+xml;base64,${Buffer.from(renderSVG(link, { ecc: 'M', border: 2 })).toString('base64')}" alt="QR Code deste orçamento" width="132" height="132"><div><h2>Confirme pelo celular</h2><p>Aponte a câmera, escolha a opção e confirme. A loja separa o material para você buscar.</p></div></div></article>`,

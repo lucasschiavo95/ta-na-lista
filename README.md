@@ -65,6 +65,12 @@ Em **Pedidos**, "Atender no balcão" faz o orçamento de quem chegou com a lista
 
 Um orçamento mandado pela página também pode ser fechado pela loja, em "Confirmar pelo cliente".
 
+## Orçamento que não foi confirmado
+
+Um orçamento vale 5 dias. Em **Pedidos**, cada um mostra quando vence e se ainda falta avisar a família. A tela do pedido traz um lembrete pronto, e anota quando alguém da equipe abriu a conversa no WhatsApp. O envio é da pessoa: o serviço só sabe que a conversa foi aberta.
+
+Depois de vencido, a loja renova com os preços de hoje em um toque. A família também pode pedir pela página: se a resposta na hora estiver ligada e a lista tiver todos os preços, ela recebe na mesma hora. Renovar não gasta orçamento do teste.
+
 ## Dia a dia
 
 - `/admin` mostra o que está em montagem, as lojas entregues, o total recebido e, em cada loja, os pedidos e o gasto de leitura.

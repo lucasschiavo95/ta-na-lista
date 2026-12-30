@@ -118,6 +118,13 @@ if (separar) {
   separar.addEventListener('change', () => { $('[data-feitos]').textContent = $$('input:checked', separar).length; fila = fila.then(salvar); });
 }
 
+/* A conversa do WhatsApp abriu: anota para a equipe não avisar duas vezes. Só diz que abriu; quem envia é a pessoa. */
+const avisado = $('[data-avisado]');
+if (avisado) $('a.avisar').addEventListener('click', async () => {
+  let ok = false; try { const r = await fetch(avisado.dataset.avisado, { method: 'POST', redirect: 'manual', keepalive: true }); ok = r.ok && (await r.json()).salvo; } catch { /* sem internet: fica sem a anotação */ }
+  if (ok) avisado.textContent = 'Conversa aberta agora. Já aparece no painel.';
+});
+
 /* Espera uma etapa mudar: leitura da foto, orçamento ou Pix. */
 const espera = $('[data-aguardar]');
 if (espera) {
@@ -210,6 +217,7 @@ if (avisos) {
     const nova = new DOMParser().parseFromString(await (await fetch('/painel')).text(), 'text/html'); const [de, para] = [$('main > .coluna'), $('main > .coluna', nova)];
     if (!para || !$('[data-avisos]', nova)) return;
     const foco = document.activeElement; const volta = de.contains(foco) && (foco.id ? `#${foco.id}` : foco.matches('a[href]') ? `a[href="${foco.getAttribute('href')}"]` : foco.matches('[data-som]') ? '[data-som]' : null); const texto = $('#busca')?.value ?? ''; const cursor = foco.id === 'busca' && foco.selectionStart;
+    for (const d of $$('.antigos[open]', de)) { const igual = $(`#${d.id}`, para); if (igual) igual.open = true; }
     de.replaceWith(para); avisos.dataset.atual = $('[data-avisos]', nova).dataset.atual;
     if (!document.title.startsWith('🔔')) document.title = nova.title;
     ligarBusca(texto); mostrarSom();
@@ -362,7 +370,7 @@ function ligarBusca(texto = '') {
   const busca = $('#busca'); if (!busca) return;
   busca.closest('[data-busca]').hidden = false;
   const liso = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  busca.addEventListener('input', () => { for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim())); });
+  busca.addEventListener('input', () => { if (busca.value.trim()) for (const d of $$('.antigos')) d.open = true; for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim())); });
   busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
   if (texto) { busca.value = texto; busca.dispatchEvent(new Event('input')); }
 }

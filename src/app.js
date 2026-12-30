@@ -221,6 +221,18 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     p.itens = p.itens.slice(0, MAX_ITENS);
   }
   const paraOrcar = (p, precos) => ({ etapa: 'orcar', pedido_em: Date.now(), itens: precificar(p.itens, precos).map(({ acabou, ...i }) => (acabou ? { ...i, falta: true } : i)) });
+  /** Orçamento vencido, com os preços de hoje. O que não tem mais preço na tabela fica com o do orçamento antigo. */
+  const renovar = (id) => db.mudar(id, ['enviado'], (p) => {
+    if (!views.vencido(p)) return false;
+    const precos = db.precos(p.loja_id);
+    for (const i of p.itens) {
+      const v = precos[i.codigo]; if (!v) continue;
+      if ((v.eco ?? v.comp ?? null) !== null) Object.assign(i, { eco: v.eco, comp: v.comp });
+      if (v.falta) i.falta = true;
+    }
+    Object.assign(p, { etapa: 'orcar', pedido_em: Date.now() });
+  });
+  const completo = (p) => orcaveis(p).length > 0 && !semPreco(p).length;
   function fechar(p, form) {
     p.itens.forEach((i, x) => { i.opcao = form.get(`opcao${x}`) === 'comp' ? 'comp' : 'eco'; });
     Object.assign(p, { etapa: 'separar', confirmado_em: Date.now() });
@@ -363,6 +375,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       });
       return !p && erro ? telaFamilia(req, db.pedido(id), { erro }, 409) : ir(`/p/${id}`);
     }],
+    ['POST', /^\/p\/([\w-]+)\/renovar$/, (req, id) => {
+      existe(db.pedido(id)); const p = renovar(id);
+      if (p && respondeNaHora(p, db.loja(p.loja_id))) db.enviar(id, true);
+      return ir(`/p/${id}`);
+    }],
     ['POST', /^\/p\/([\w-]+)\/apagar$/, (req, id) => {
       const p = existe(db.pedido(id));
       if (['separar', 'pronto', 'entregue'].includes(p.etapa)) return ir(`/p/${id}`);
@@ -437,6 +454,9 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return ir(db.enviar(id) ? `/painel/p/${id}` : '/plano');
     }],
     ['POST', /^\/painel\/p\/([\w-]+)\/reabrir$/, (req, id) => { meuPedido(req, id); db.mudar(id, ['enviado'], (p) => { p.etapa = 'orcar'; }); return ir(`/painel/p/${id}`); }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/renovar$/, (req, id) => { meuPedido(req, id); const p = renovar(id); if (p && completo(p)) db.enviar(id); return ir(`/painel/p/${id}`); }],
+    /* A conversa do WhatsApp foi aberta. Quem está no balcão ao lado vê, e não avisa duas vezes. */
+    ['POST', /^\/painel\/p\/([\w-]+)\/avisei$/, (req, id) => { meuPedido(req, id); return json({ salvo: Boolean(db.mudar(id, ['enviado', 'pronto'], (p) => { p.avisado_em = Date.now(); })) }); }],
     /* A loja confirma pelo cliente: ele está no balcão, ou ligou. */
     ['GET', /^\/painel\/p\/([\w-]+)\/fechar$/, (req, id) => { const { loja, p } = meuPedido(req, id); return p.etapa === 'enviado' ? page(views.fecharPedido({ config, loja, p })) : ir(`/painel/p/${id}`); }],
     ['POST', /^\/painel\/p\/([\w-]+)\/fechar$/, async (req, id) => {
@@ -456,7 +476,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const p = db.mudar(id, ['separar'], (q) => {
         q.itens.forEach((i, x) => { i.separado = form.has(`sep${x}`); });
         falta = orcaveis(q).filter((i) => !i.separado).length;
-        if (pronto && !falta) q.etapa = 'pronto';
+        if (pronto && !falta) Object.assign(q, { etapa: 'pronto', avisado_em: null });
       });
       if ((req.headers.accept ?? '').includes('application/json')) return json({ salvo: Boolean(p) });
       if (p && pronto && falta) return telaLoja(req, loja, p, `Falta marcar ${falta === 1 ? '1 item' : `${falta} itens`}.`, 400);
@@ -499,7 +519,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       if (p && incluir) return ir(`/balcao/${id}#extra`);
       if (p && erro) return telaRascunho(loja, p, { erro, valores }, 400);
       // Com todos os preços, as duas opções já aparecem. Sem eles, ou com o teste usado, a loja cai na tela de preços.
-      if (p && orcaveis(p).length && !semPreco(p).length) db.enviar(id);
+      if (p && completo(p)) db.enviar(id);
       return ir(`/painel/p/${id}`);
     }],
 

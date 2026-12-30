@@ -14,6 +14,8 @@ const SESSAO_DIAS = 30;
 /** pedidos.balcao soma 1 se a loja fez o pedido com o cliente na frente, e 2 se foi ela que confirmou por ele. */
 export const feitoNaLoja = (p) => (p.balcao & 1) > 0;
 export const fechadoNaLoja = (p) => (p.balcao & 2) > 0;
+/** A família pediu de novo um orçamento que tinha vencido. */
+export const pediuDeNovo = (p) => p.etapa === 'orcar' && Boolean(p.enviado_em) && p.pedido_em > p.enviado_em;
 /** Etapas que a papelaria enxerga. Antes disso o pedido é um rascunho da família. */
 export const DA_LOJA = ['orcar', 'enviado', 'separar', 'pronto', 'entregue'];
 const marcas = (lista) => lista.map(() => '?').join(',');
@@ -58,7 +60,7 @@ export function openDb(path) {
       etapa text not null, familia text not null default '', whatsapp text not null default '',
       itens text not null default '[]', erro text, tentativas integer not null default 0,
       criado_em integer not null, pedido_em integer, enviado_em integer, confirmado_em integer,
-      origem text not null default '', balcao integer not null default 0
+      origem text not null default '', balcao integer not null default 0, avisado_em integer
     );
     create table if not exists arquivos (
       pedido_id text not null references pedidos(id) on delete cascade, n integer not null,
@@ -81,7 +83,7 @@ export function openDb(path) {
     create index if not exists pagamentos_loja on pagamentos(loja_id);
   `);
   // Bancos criados antes das listas de escolas.
-  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0'], ['pedidos', 'balcao', 'integer not null default 0']]) {
+  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0'], ['pedidos', 'balcao', 'integer not null default 0'], ['pedidos', 'avisado_em', 'integer']]) {
     if (!db.prepare(`select 1 from pragma_table_info(?) where name=?`).get(tabela, coluna)) db.exec(`alter table ${tabela} add column ${coluna} ${tipo}`);
   }
   const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -92,8 +94,8 @@ export function openDb(path) {
     try { const v = fn(); db.exec('commit'); return v; } catch (err) { db.exec('rollback'); throw err; }
   };
   const abrir = (linha) => linha && { ...linha, itens: JSON.parse(linha.itens) };
-  const gravar = (p) => run('update pedidos set etapa=?, familia=?, whatsapp=?, itens=?, erro=?, tentativas=?, pedido_em=?, enviado_em=?, confirmado_em=?, balcao=? where id=?',
-    p.etapa, p.familia, p.whatsapp, JSON.stringify(p.itens), p.erro, p.tentativas, p.pedido_em, p.enviado_em, p.confirmado_em, p.balcao, p.id);
+  const gravar = (p) => run('update pedidos set etapa=?, familia=?, whatsapp=?, itens=?, erro=?, tentativas=?, pedido_em=?, enviado_em=?, confirmado_em=?, balcao=?, avisado_em=? where id=?',
+    p.etapa, p.familia, p.whatsapp, JSON.stringify(p.itens), p.erro, p.tentativas, p.pedido_em, p.enviado_em, p.confirmado_em, p.balcao, p.avisado_em, p.id);
   /** Quem só muda o preço não diz nada sobre o estoque: sem `falta`, vale o que já estava marcado. */
   const guardarPreco = (lojaId, codigo, { nome, eco, comp, falta }) => run('insert into precos (loja_id,codigo,nome,eco,comp,falta) values (?,?,?,?,?,?) on conflict(loja_id,codigo) do update set nome=excluded.nome, eco=excluded.eco, comp=excluded.comp, falta=coalesce(?,falta)', lojaId, codigo, nome, eco, comp, falta ? 1 : 0, falta === undefined ? null : Number(falta));
 
@@ -237,7 +239,7 @@ export function openDb(path) {
         if (loja.envios < 1) return false;
         run('update lojas set envios=envios-1 where id=?', loja.id);
       }
-      Object.assign(p, { etapa: 'enviado', enviado_em: Date.now() });
+      Object.assign(p, { etapa: 'enviado', enviado_em: Date.now(), avisado_em: null });
       if (naHora) p.pedido_em = p.enviado_em;
       gravar(p);
       return true;
