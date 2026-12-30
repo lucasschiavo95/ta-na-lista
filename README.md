@@ -1,6 +1,6 @@
 # Tá na Lista
 
-As listas das escolas do bairro já cadastradas, com os preços da papelaria. A família escolhe a escola, recebe o orçamento e confirma. Se a escola não estiver lá, manda a foto da lista.
+A família faz o orçamento da lista escolar sozinha, e a papelaria só separa. As listas das escolas já vêm cadastradas, com os preços da loja. A família escolhe a escola, recebe o orçamento e confirma. Se a escola não estiver lá, manda a foto da lista.
 
 ## Ver funcionando
 

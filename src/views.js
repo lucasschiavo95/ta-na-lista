@@ -57,24 +57,29 @@ const campoFoto = (obrigatorio) => html`<div class="visor" data-visor><p data-vi
 const precoRedondo = (c) => reais(c).replace(/,00$/, '');
 
 /* ---------- Página para papelarias ---------- */
+const AMOSTRA = [[2, 'Caderno universitário', 2780, 4980], [1, 'Lápis de cor 24 cores', 1990, 4990], [4, 'Lápis preto nº 2', 360, 1000], [1, 'Tesoura sem ponta', 490, 1290, true], [2, 'Cola em bastão', 1380, 2600]];
+const somaDaAmostra = (c) => reais(AMOSTRA.reduce((t, i) => t + (i[4] ? 0 : i[c]), 0));
 export const inicio = ({ config }) => pagina({
-  config, noindex: false, previa: 'Tá na Lista, para papelarias', titulo: 'Tá na Lista: orçamento de lista escolar para papelarias',
-  descricao: 'Sua papelaria com as listas das escolas do bairro já cadastradas e com preço. A família escolhe a escola e recebe o orçamento.',
+  config, noindex: false, previa: 'Tá na Lista, para papelarias', titulo: 'Tá na Lista: a família faz o orçamento da lista escolar sozinha',
+  descricao: 'Para papelarias. Nós cadastramos as listas das escolas com os seus preços, a família toca na turma e faz o orçamento. Sua equipe só separa.',
   corpo: html`<section class="capa"><div class="meia vermelha"><div>
-<h1>As listas das escolas do seu bairro, já com os seus preços</h1>
-<p class="lide">Nós cadastramos as listas e os preços. A família escolhe a escola, recebe o orçamento e confirma o pedido.</p>
-<div class="acoes"><a class="botao sobre" href="/criar-conta">Testar com ${ENVIOS_TESTE} orçamentos grátis</a><a class="botao sobre vazado" href="/exemplo/">Ver um exemplo</a></div></div></div>
-<div class="meia azul"><div class="cena">${folha([[2, 'Caderno universitário', '27,80'], [1, 'Lápis de cor 24 cores', '19,90'], [4, 'Lápis preto nº 2', '3,60'], [1, 'Tesoura sem ponta', '4,90', 'feito'], [2, 'Cola em bastão', '13,80']].map(([q, nome, v, c]) => linhaDe(q, nome, html`<b>${c ? 'já tem' : v}</b>`, c)), 'Material, 4º ano')}
-<div class="duas"><p class="opcao sim">Econômico<strong>${reais(6510)}</strong></p><p class="opcao">Completo<strong>${reais(13570)}</strong></p></div><p class="exemplo">Preços de exemplo.</p></div></div></section>
-<section class="faixa"><h2>Como funciona na sua loja</h2><div class="passos">
-<div><div class="palco azul" aria-hidden="true"><div class="divisoria"><div class="aberta"><b>Escola do bairro</b><div class="turmas"><span>1º ano</span><span>2º ano</span><span>3º ano</span><span>4º ano</span></div></div></div></div><h3>Nós cadastramos tudo</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz.</p></div>
-<div><div class="palco vermelha" aria-hidden="true">${folha([linhaDe(2, 'Caderno'), linhaDe(1, 'Estojo', '', 'feito'), linhaDe(2, 'Cola em bastão')])}</div><h3>A família risca o que já tem</h3><p>Ela toca na turma, risca o que tem em casa e pede o orçamento. Se a escola não estiver lá, ${config.fotos ? 'manda a foto da lista' : 'cola ou digita a lista'}.</p></div>
-<div><div class="palco azul" aria-hidden="true">${etiqueta([['Nome', 'Carla'], ['Escola', 'Escola do bairro'], ['Total', reais(6510)]])}</div><h3>Você separa e entrega</h3><p>O pedido confirmado chega com nome, escola e valor. O pagamento é direto na sua loja.</p></div></div></section>
+<h1>A família faz o orçamento sozinha. Sua equipe só separa.</h1>
+<p class="lide">Nós cadastramos as listas das escolas do bairro com os preços da sua papelaria. A família toca na turma, risca o que já tem e vê quanto fica.</p>
+<div class="acoes"><a class="botao sobre" href="/criar-conta">Testar com ${ENVIOS_TESTE} orçamentos grátis</a><a class="botao sobre vazado" href="/exemplo/">Ver o exemplo completo</a></div></div></div>
+<div class="meia azul"><div class="cena" data-amostra><h2>Risque o que já tem em casa</h2><div class="folha pauta"><p class="letra">Material, 4º ano</p><ul>${AMOSTRA.map(([q, nome, eco, comp, tem], x) => html`<li class="item"><input type="checkbox" id="a${x}" data-eco="${eco}" data-comp="${comp}" autocomplete="off" ${tem && 'checked'}><label for="a${x}">${q} × ${nome}</label><b>${reais(eco).replace(/^\D+/, '')}</b></li>`)}</ul></div>
+<div class="duas" aria-live="polite"><p class="opcao sim">Econômico<strong data-total="eco">${somaDaAmostra(2)}</strong></p><p class="opcao">Completo<strong data-total="comp">${somaDaAmostra(3)}</strong></p></div><p class="exemplo">Preços de exemplo.</p></div></div></section>
+<section class="faixa balcao"><div class="lousa"><h2>Para cada lista que chega</h2><ul>${['Ler a lista no WhatsApp', 'Procurar o preço de cada item', 'Somar e responder', 'Fazer tudo de novo para o colega de turma'].map((t) => html`<li><s>${t}</s></li>`)}<li><strong>Separar o material</strong></li></ul></div>
+<div class="partes"><h2>Sobra só a última linha</h2>
+<h3>Nós cadastramos</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz para o balcão.</p>
+<h3>A família se atende</h3><p>Com a resposta na hora ligada, o orçamento aparece assim que ela pede, até de noite. Se a turma não estiver lá, ela ${config.fotos ? 'manda a foto da lista' : 'cola ou digita a lista'}.</p>
+<h3>Você separa e entrega</h3><p>O pedido confirmado chega com nome, escola e valor. O pagamento é direto na sua loja.</p></div></section>
 <section class="oferta"><div><h2><span>${precoRedondo(config.priceCents)}</span> pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p><a class="botao" href="/criar-conta">Criar conta grátis</a></div><ul>
 <li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li>${config.fotos && html`<li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li>`}<li>Cartaz com QR Code para imprimir</li></ul></section>
 <section class="faixa perguntas"><h2>Perguntas comuns</h2>
+<details><summary>Já faço isso pelo WhatsApp. Por que mudar?</summary><p>Se chegam poucas listas, talvez você não precise. O Tá na Lista ajuda quando a mesma lista se repete: ela é cadastrada uma vez, e cada família da turma se atende.</p></details>
+<details><summary>Preciso trocar o meu sistema de caixa?</summary><p>Não. O Tá na Lista funciona ao lado dele. Ele não controla o estoque nem emite nota.</p></details>
 <details><summary>O que eu preciso passar para vocês?</summary><p>As listas das escolas que mais aparecem na sua loja e os preços dos itens, em planilha, foto da tabela ou do seu jeito.</p></details>
-<details><summary>O orçamento sai sozinho?</summary><p>Só se você quiser. Ligando a resposta na hora, a família recebe o orçamento assim que pede uma lista com todos os preços preenchidos. Desligada, você confere cada um antes de enviar.</p></details>
+<details><summary>Posso conferir antes de a família ver?</summary><p>Pode, você escolhe. Ligando a resposta na hora, a família recebe o orçamento assim que pede uma lista com todos os preços preenchidos. Desligada, você confere cada um antes de enviar.</p></details>
 <details><summary>E se a leitura errar?</summary><p>A família confere os itens antes de pedir, e você confere de novo ${config.fotos ? 'com a foto do lado. Um pedido feito por foto nunca é respondido sozinho.' : 'antes de enviar o orçamento.'}</p></details>
 <details><summary>A família paga por aqui?</summary><p>Não. O pagamento é feito direto na sua loja, do seu jeito.</p></details>
 <details><summary>O WhatsApp é automático?</summary><p>O Tá na Lista prepara a mensagem com o link. Você toca no botão e envia pelo seu próprio WhatsApp.</p></details></section>`,

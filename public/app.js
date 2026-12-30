@@ -40,6 +40,12 @@ for (const f of $$('[data-avisar]')) {
   addEventListener('beforeunload', (e) => { if (mexeu) e.preventDefault(); });
 }
 
+// Página inicial: riscar um item da amostra refaz os dois totais.
+const amostra = $('[data-amostra]');
+if (amostra) {
+  const somar = () => { for (const t of $$('[data-total]', amostra)) t.textContent = reais($$('input:not(:checked)', amostra).reduce((s, c) => s + Number(c.dataset[t.dataset.total]), 0)); };
+  amostra.addEventListener('change', somar); somar();
+}
 // Telefone sem DDD: avisa no próprio campo, antes de enviar e perder a senha digitada.
 for (const c of $$('input[type=tel]')) {
   const conferir = () => { const d = c.value.replace(/\D/g, '').replace(/^(55|0)(?=\d{10,11}$)/, ''); c.setCustomValidity(!c.value.trim() || /^[1-9]\d{9,10}$/.test(d) ? '' : 'Use o DDD e o número. Exemplo: (11) 95555-0100.'); };
