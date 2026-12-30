@@ -15,11 +15,17 @@ const SESSAO_DIAS = 30;
 export const DA_LOJA = ['orcar', 'enviado', 'separar', 'pronto', 'entregue'];
 const marcas = (lista) => lista.map(() => '?').join(',');
 const novoId = () => randomBytes(18).toString('base64url');
+const porTurma = (listas) => listas.sort((a, b) => a.escola.localeCompare(b.escola, 'pt-BR') || ordemDaTurma(a.turma) - ordemDaTurma(b.turma) || a.turma.localeCompare(b.turma, 'pt-BR', { numeric: true }));
+
+/** Loja montada por nós antes de alguém dizer o e-mail: a papelaria escreve o dela ao criar a senha. */
+export const temEmail = (loja) => loja.email.includes('@');
+const semEmailAinda = () => `pendente:${novoId()}`;
 
 export const pago = (loja, agora = Date.now()) => (loja.pago_ate ?? 0) > agora;
 
 export function openDb(path) {
   const db = new DatabaseSync(path);
+  const acervoNovo = !db.prepare(`select 1 from sqlite_master where name='acervo'`).get();
   db.exec(`
     pragma journal_mode = wal;
     pragma foreign_keys = on;
@@ -59,6 +65,9 @@ export function openDb(path) {
       id text primary key, loja_id text not null references lojas(id) on delete cascade,
       escola text not null, turma text not null, itens text not null
     );
+    create table if not exists acervo (
+      chave text primary key, escola text not null, turma text not null, itens text not null
+    );
     create table if not exists pagamentos (
       id text primary key, loja_id text references lojas(id) on delete set null, amount integer not null,
       status text not null, br_code text not null, qr_image text not null,
@@ -89,6 +98,13 @@ export function openDb(path) {
   run(`update lojas set leituras = max(0, leituras - (select count(*) from pedidos where loja_id=lojas.id and etapa='lendo'))`);
   run(`update pedidos set etapa='erro', erro='A leitura foi interrompida. Tente de novo.' where etapa='lendo'`);
 
+  /** As listas que nós cadastramos ao montar uma loja servem para a próxima da mesma região. Vão só escola, turma e itens: nunca o preço. */
+  const chaveDaLista = (l) => normal(`${l.escola}|${l.turma}`);
+  const guardarNoAcervo = (l) => run('insert into acervo values (?,?,?,?) on conflict(chave) do update set escola=excluded.escola, turma=excluded.turma, itens=excluded.itens',
+    chaveDaLista(l), l.escola, l.turma, JSON.stringify(l.itens.map(({ linha, codigo, nome, qtd, coletivo }) => ({ linha, codigo, nome, qtd, coletivo, tenho: false }))));
+  const emMontagem = (lojaId) => Boolean(one('select montagem from lojas where id=?', lojaId)?.montagem);
+  if (acervoNovo) for (const l of all('select x.* from listas x join lojas l on l.id=x.loja_id where l.montagem=1 order by x.rowid')) guardarNoAcervo(abrir(l));
+
   const api = {
     close: () => db.close(),
     /** Uma cópia inteira e coerente do banco, mesmo com o serviço em uso. */
@@ -98,7 +114,7 @@ export function openDb(path) {
     },
 
     /** Devolve null se o e-mail já tem conta. */
-    criarLoja({ nome, email, senha, whatsapp, endereco, montagem = 0 }) {
+    criarLoja({ nome, email = semEmailAinda(), senha, whatsapp, endereco, montagem = 0 }) {
       return transaction(() => {
         if (one('select 1 from lojas where email=?', email)) return null;
         const base = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'papelaria';
@@ -125,15 +141,26 @@ export function openDb(path) {
     apagarLoja: (id) => run('delete from lojas where id=?', id),
     lojas: () => all(`select l.*, (select count(*) from pedidos p where p.loja_id=l.id and p.etapa in (${marcas(DA_LOJA)})) pedidos,
       (select count(*) from pedidos p where p.loja_id=l.id and p.confirmado_em is not null) confirmados,
-      (select count(*) from listas x where x.loja_id=l.id) listas
-      from lojas l order by l.criado_em desc`, ...DA_LOJA),
+      (select max(coalesce(p.pedido_em, p.criado_em)) from pedidos p where p.loja_id=l.id and p.etapa in (${marcas(DA_LOJA)})) ultimo,
+      (select count(*) from listas x where x.loja_id=l.id) listas,
+      (select count(*) from pagamentos g where g.loja_id=l.id and g.status='PAID') pagamentos
+      from lojas l order by l.criado_em desc, l.rowid desc`, ...DA_LOJA, ...DA_LOJA),
+    /** Para quem pagou fora do site. Não entra na receita. */
+    liberarPlano: (id, ate) => run('update lojas set pago_ate=?, leituras=0 where id=?', ate, id),
+    /** Desfaz só o que foi liberado à mão: um pagamento de verdade não é desfeito por aqui. */
+    tirarPlano: (id) => run(`update lojas set pago_ate=null where id=? and not exists (select 1 from pagamentos where loja_id=? and status='PAID')`, id, id).changes === 1,
     receita: () => one(`select count(*) n, coalesce(sum(amount),0) total from pagamentos where status='PAID'`),
 
     addToken: (hash, lojaId, tipo, ms = SESSAO_DIAS * DAY) => run('insert into sessoes values (?,?,?,?)', hash, lojaId, tipo, Date.now() + ms),
     lojaDoToken: (hash, tipo) => one('select l.* from sessoes s join lojas l on l.id=s.loja_id where s.token=? and s.tipo=? and s.expira_em>?', hash, tipo, Date.now()),
     apagarToken: (hash) => run('delete from sessoes where token=?', hash),
     /** Trocar a senha encerra todas as sessões e links de redefinição, inclusive o acesso de quem montou a loja. */
-    trocarSenha: (id, senha) => transaction(() => { run('update lojas set senha=?, montagem=0 where id=?', senha, id); run('delete from sessoes where loja_id=?', id); }),
+    /** Devolve false se o e-mail já é de outra conta. */
+    trocarSenha: (id, senha, email) => transaction(() => {
+      if (email && one('select 1 from lojas where email=? and id<>?', email, id)) return false;
+      run('update lojas set senha=?, montagem=0, email=coalesce(?,email) where id=?', senha, email ?? null, id); run('delete from sessoes where loja_id=?', id);
+      return true;
+    }),
 
     /** O catálogo inteiro, com os preços que a papelaria já informou. */
     precos(lojaId) {
@@ -145,14 +172,14 @@ export function openDb(path) {
     apagarPreco: (lojaId, codigo) => run('delete from precos where loja_id=? and codigo=?', lojaId, codigo),
 
     /** As listas prontas das escolas, na ordem em que a família procura. */
-    listas: (lojaId) => all('select * from listas where loja_id=?', lojaId).map(abrir)
-      .sort((a, b) => a.escola.localeCompare(b.escola, 'pt-BR') || ordemDaTurma(a.turma) - ordemDaTurma(b.turma) || a.turma.localeCompare(b.turma, 'pt-BR', { numeric: true })),
+    listas: (lojaId) => porTurma(all('select * from listas where loja_id=?', lojaId).map(abrir)),
     lista: (lojaId, id) => abrir(one('select * from listas where loja_id=? and id=?', lojaId, id)),
     /** A mesma escola e turma substitui a lista anterior. Devolve o id da última. */
     guardarListas: (lojaId, novas) => transaction(() => {
-      const nome = (l) => normal(`${l.escola}|${l.turma}`); const antes = new Map(all('select * from listas where loja_id=?', lojaId).map((l) => [nome(l), l.id]));
+      const nome = chaveDaLista; const nossa = emMontagem(lojaId); const antes = new Map(all('select * from listas where loja_id=?', lojaId).map((l) => [nome(l), l.id]));
       let id;
       for (const l of novas) {
+        if (nossa) guardarNoAcervo(l);
         id = antes.get(nome(l));
         if (id) run('update listas set escola=?, turma=?, itens=? where id=?', l.escola, l.turma, JSON.stringify(l.itens), id);
         else { id = novoId(); antes.set(nome(l), id); run('insert into listas values (?,?,?,?,?)', id, lojaId, l.escola, l.turma, JSON.stringify(l.itens)); }
@@ -168,7 +195,13 @@ export function openDb(path) {
       run(`update pedidos set etapa='guardada', origem=? where id=?`, `#${api.guardarListas(p.loja_id, [{ escola, turma, itens }])}`, id);
     },
     fotoDaLista: (lojaId, listaId) => one(`select id from pedidos where loja_id=? and origem=? and etapa='guardada' order by rowid desc limit 1`, lojaId, `#${listaId}`),
-    mudarLista: (lojaId, id, itens) => run('update listas set itens=? where loja_id=? and id=?', JSON.stringify(itens), lojaId, id),
+    mudarLista: (lojaId, id, itens) => transaction(() => {
+      const l = one('update listas set itens=? where loja_id=? and id=? returning escola, turma', JSON.stringify(itens), lojaId, id);
+      if (l && emMontagem(lojaId)) guardarNoAcervo({ ...l, itens });
+    }),
+    acervo: () => porTurma(all('select * from acervo').map(abrir)),
+    guardarNoAcervo: (listas) => transaction(() => listas.forEach(guardarNoAcervo)),
+    tirarDoAcervo: (escola) => transaction(() => { for (const l of all('select chave, escola from acervo')) if (normal(l.escola) === normal(escola)) run('delete from acervo where chave=?', l.chave); }),
     apagarLista: (lojaId, id) => run('delete from listas where loja_id=? and id=?', lojaId, id),
 
     /** Gasta uma leitura da papelaria, ou devolve false se acabaram. */

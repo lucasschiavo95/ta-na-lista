@@ -1,7 +1,7 @@
 // Muita gente ao mesmo tempo e entradas que ninguém digitaria de propósito.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { subir } from './_apoio.mjs';
+import { ADMIN, subir } from './_apoio.mjs';
 
 test('120 famílias ao mesmo tempo recebem o orçamento e confirmam', async () => {
   const a = await subir({ leitor: null, env: { TRUST_PROXY: '1' } }); const ana = await a.loja();
@@ -28,6 +28,12 @@ test('entradas estranhas nunca derrubam o site nem viram código', async () => {
     for (const r of abrir) await conferir(r, await ana.get(r.replaceAll('X', encodeURIComponent(m))), m);
     for (const r of enviar) await conferir(r, await ana.post(r, Object.fromEntries(campos.map((c) => [c, m]))), m);
   }));
+  const loja = (await a.visita.post('/admin/nova', { nome: 'Nossa', whatsapp: '11955550100' }, ADMIN)).headers.get('location'); const daqui = [loja, `/admin/${ana.id}`];
+  await Promise.all(maus.map(async (m) => {
+    const c = encodeURIComponent(m); await conferir('admin', await a.visita.get(`/admin/${c}`, ADMIN), m); await conferir('trazidas', await a.visita.get(`${loja}?trazidas=${c}`, ADMIN), m);
+    for (const r of ['/admin/nova', '/admin/listas', '/admin/listas/tirar', ...daqui.flatMap((d) => ['listas', 'montar', 'plano'].map((x) => `${d}/${x}`))]) await conferir(r, await a.visita.post(r, Object.fromEntries([...campos, 'para', 'email'].map((k) => [k, m])), ADMIN), m);
+  }));
+  assert.equal(a.db.loja(loja.split('/').at(-1)).pago_ate, null);
   for (const r of ['/%', '/%E0%A4%A', '/l/%ff', '//exemplo.com']) await conferir(r, await a.visita.get(r), r);
   assert.ok(a.db.loja(ana.id)); a.close();
 });

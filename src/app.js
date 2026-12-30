@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
-import { DA_LOJA, pago } from './db.js';
+import { DA_LOJA, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
 import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, semPreco } from './logica.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
@@ -16,6 +16,7 @@ const MAX_ENVIO = 12_000_000;
 const MAX_LOGO = 1_000_000;
 const MAX_ITENS = 150;
 const MAX_LISTAS = 400;
+const MAX_ACERVO = 2000;
 const ler = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
 const JS = 'text/javascript; charset=utf-8';
 const ASSETS = {
@@ -249,6 +250,15 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, foto: comFotos(db.fotoDaLista(loja.id, id)), precos, link: urlDaTurma(req, loja, db.listas(loja.id), l), ...extra }), status);
   }
 
+  const nomeDaLista = (l) => normal(`${l.escola}|${l.turma}`);
+  const telaAdmin = (extra = {}, status = 200) => page(views.admin({ config, lojas: db.lojas().map((l) => (l.montagem ? { ...l, faltam: faltandoPreco(l.id).length } : l)), receita: db.receita(), acervo: db.acervo().length, ...extra }), status);
+  /** Depois que a papelaria cria a senha, ninguém entra na conta dela nem mexe no que é dela. */
+  function lojaEmMontagem(req, id) {
+    exigirAdmin(req); const loja = existe(db.loja(id));
+    if (!loja.montagem) throw new HttpError(403, 'A loja já é da papelaria', 'A papelaria criou a própria senha, e o acesso para montar acabou. Peça para fazer a mudança com você.');
+    return loja;
+  }
+
   const rotas = [
     ['GET', /^\/$/, () => page(views.inicio({ config }))],
     ['GET', /^\/exemplo$/, () => ir('/exemplo/')],
@@ -368,13 +378,16 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       if (!await checkPassword((form.get('senha') ?? '').slice(0, 200), loja?.senha)) return page(views.entrar({ config, email, erro: 'E-mail ou senha incorretos.' }), 401);
       return abrirSessao(loja.id);
     }],
-    ['POST', /^\/sair$/, (req) => { const t = token(req); if (t) db.apagarToken(tokenHash(t)); return ir('/', cookie('', 0)); }],
-    ['GET', /^\/redefinir\/([\w-]+)$/, (req, t) => { existe(db.lojaDoToken(tokenHash(t), 'senha')); return page(views.novaSenha({ config, token: t })); }],
+    ['POST', /^\/sair$/, (req) => { const loja = lojaAtual(req); const t = token(req); if (t) db.apagarToken(tokenHash(t)); return ir(loja?.montagem ? `/admin/${loja.id}` : '/', cookie('', 0)); }],
+    ['GET', /^\/redefinir\/([\w-]+)$/, (req, t) => { const loja = existe(db.lojaDoToken(tokenHash(t), 'senha')); return page(views.novaSenha({ config, token: t, loja, email: temEmail(loja) ? loja.email : '' })); }],
     ['POST', /^\/redefinir\/([\w-]+)$/, async (req, t) => {
-      const loja = existe(db.lojaDoToken(tokenHash(t), 'senha')); const senha = lerSenha((await formulario(req)).get('senha'));
-      if (!senha) return page(views.novaSenha({ config, token: t, erro: 'A senha precisa ter pelo menos 10 caracteres.' }), 400);
-      db.trocarSenha(loja.id, await hashPassword(senha));
-      return abrirSessao(loja.id);
+      const loja = existe(db.lojaDoToken(tokenHash(t), 'senha')); const form = await formulario(req); const senha = lerSenha(form.get('senha'));
+      // Quem recebe a loja pronta confere o e-mail: foi outra pessoa que digitou, ou ninguém.
+      const digitado = loja.montagem && (form.has('email') || !temEmail(loja)) ? umaLinha(form.get('email')).slice(0, 120) : undefined; const email = digitado === undefined ? undefined : lerEmail(digitado);
+      const de = (erro) => page(views.novaSenha({ config, token: t, loja, email: digitado, erro }), 400);
+      if (email === null) return de('Confira o e-mail.');
+      if (!senha) return de('A senha precisa ter pelo menos 10 caracteres.');
+      return db.trocarSenha(loja.id, await hashPassword(senha), email) ? abrirSessao(loja.id) : de('Já existe uma conta com esse e-mail. Use outro.');
     }],
 
     /* Papelaria */
@@ -567,26 +580,59 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return json({ ok: true });
     }],
 
-    ['GET', /^\/admin$/, (req) => { exigirAdmin(req); return page(views.admin({ config, lojas: db.lojas(), receita: db.receita() })); }],
+    /* Administração: quem vende o pacote e monta as lojas */
+    ['GET', /^\/admin$/, (req) => { exigirAdmin(req); return telaAdmin(); }],
     ['GET', /^\/admin\/copia$/, (req) => { exigirAdmin(req); return { status: 200, type: 'application/octet-stream', body: db.copia(), headers: { 'content-disposition': `attachment; filename="ta-na-lista-${new Date().toISOString().slice(0, 10)}.db"` } }; }],
     ['POST', /^\/admin\/nova$/, async (req) => {
       exigirAdmin(req); const form = await formulario(req);
       const v = Object.fromEntries(['nome', 'whatsapp', 'endereco', 'email'].map((k) => [k, umaLinha(form.get(k)).slice(0, 160)]));
-      const d = { nome: lerNome(v.nome), whatsapp: lerWhatsapp(v.whatsapp), endereco: v.endereco, email: lerEmail(v.email) };
-      const de = (erro) => page(views.admin({ config, lojas: db.lojas(), receita: db.receita(), erro, v }), 400);
-      if (!d.nome || !d.whatsapp || !d.email) return de(`Confira ${!d.nome ? 'o nome' : !d.whatsapp ? 'o WhatsApp' : 'o e-mail'} da papelaria.`);
+      const d = { nome: lerNome(v.nome), whatsapp: lerWhatsapp(v.whatsapp), endereco: v.endereco, email: v.email ? lerEmail(v.email) : undefined };
+      const de = (erro) => telaAdmin({ erro, v }, 400);
+      if (!d.nome || !d.whatsapp || d.email === null) return de(`Confira ${!d.nome ? 'o nome' : !d.whatsapp ? 'o WhatsApp' : 'o e-mail'} da papelaria.`);
       // Ninguém conhece esta senha: a papelaria cria a dela pelo link.
-      return db.criarLoja({ ...d, senha: await hashPassword(newToken()), montagem: 1 }) ? ir('/admin') : de('Já existe uma conta com esse e-mail.');
+      const id = db.criarLoja({ ...d, senha: await hashPassword(newToken()), montagem: 1 });
+      return id ? ir(`/admin/${id}`) : de('Já existe uma conta com esse e-mail.');
     }],
-    ['POST', /^\/admin\/([\w-]+)\/montar$/, (req, id) => {
-      exigirAdmin(req); const loja = existe(db.loja(id));
-      if (!loja.montagem) throw new HttpError(403, 'A loja já é da papelaria', 'A papelaria criou a própria senha, e o acesso para montar acabou. Peça para fazer a mudança com você.');
-      return abrirSessao(id, 1, '/listas');
+    ['GET', /^\/admin\/listas$/, (req) => { exigirAdmin(req); return page(views.acervo({ config, listas: db.acervo() })); }],
+    ['POST', /^\/admin\/listas$/, async (req) => {
+      exigirAdmin(req); const varias = ((await formulario(req)).get('varias') ?? '').slice(0, 280_000); const { listas: novas, erros } = lerListas(varias);
+      if (!novas.length && !erros.length) erros.push('Cole pelo menos uma lista.');
+      if (db.acervo().length + novas.length > MAX_ACERVO) throw new HttpError(400, 'Listas demais', `Você pode guardar até ${MAX_ACERVO.toLocaleString('pt-BR')} listas. Tire as antigas.`);
+      db.guardarNoAcervo(novas);
+      return erros.length ? page(views.acervo({ config, listas: db.acervo(), erros, salvas: novas.length }), 400) : ir('/admin/listas');
+    }],
+    ['POST', /^\/admin\/listas\/tirar$/, async (req) => { exigirAdmin(req); db.tirarDoAcervo((await formulario(req)).get('escola') ?? ''); return ir('/admin/listas'); }],
+    ['GET', /^\/admin\/([\w-]+)$/, (req, id, _, url) => {
+      exigirAdmin(req); const loja = existe(db.lojas().find((l) => l.id === id));
+      const jaTem = new Set(db.listas(id).map(nomeDaLista));
+      return page(views.adminLoja({ config, loja, faltam: faltandoPreco(id).length, acervo: loja.montagem ? db.acervo().map((l) => ({ ...l, jaTem: jaTem.has(nomeDaLista(l)) })) : [], link: `${base(req)}/l/${loja.slug}`, trazidas: Number(url.searchParams.get('trazidas')) || 0, podeLiberar: Date.now() < config.seasonEnd }));
+    }],
+    // Só as turmas que a loja ainda não tem: trazer não passa por cima do que já foi conferido ali.
+    ['POST', /^\/admin\/([\w-]+)\/listas$/, async (req, id) => {
+      const loja = lojaEmMontagem(req, id); const escolas = new Set((await formulario(req)).getAll('escola')); const jaTem = new Set(db.listas(id).map(nomeDaLista));
+      const novas = db.acervo().filter((l) => escolas.has(l.escola) && !jaTem.has(nomeDaLista(l)));
+      if (novas.length) guardarListas(loja, novas);
+      return ir(`/admin/${id}${novas.length ? `?trazidas=${novas.length}` : ''}`);
+    }],
+    ['POST', /^\/admin\/([\w-]+)\/montar$/, async (req, id) => {
+      lojaEmMontagem(req, id); const para = (await formulario(req)).get('para');
+      return abrirSessao(id, 1, ['/painel', '/listas/precos', '/precos', '/loja', '/divulgar', '/plano'].includes(para) ? para : '/listas');
+    }],
+    ['POST', /^\/admin\/([\w-]+)\/apagar$/, (req, id) => {
+      const loja = lojaEmMontagem(req, id);
+      if (pago(loja)) throw new HttpError(403, 'Esta loja tem plano ativo', 'Para apagar, volte antes o plano para o teste.');
+      db.apagarLoja(id); return ir('/admin');
+    }],
+    ['POST', /^\/admin\/([\w-]+)\/plano$/, async (req, id) => {
+      exigirAdmin(req); const loja = existe(db.loja(id)); const acao = (await formulario(req)).get('acao');
+      if (acao === 'liberar' && !pago(loja) && Date.now() < config.seasonEnd) db.liberarPlano(id, config.seasonEnd);
+      if (acao === 'tirar') db.tirarPlano(id);
+      return ir(`/admin/${id}`);
     }],
     ['POST', /^\/admin\/([\w-]+)\/redefinir$/, (req, id) => {
-      exigirAdmin(req); const loja = existe(db.loja(id)); const t = newToken();
-      db.addToken(tokenHash(t), id, 'senha', 24 * HORA);
-      return page(views.recado({ config, titulo: 'Link de nova senha', texto: `Envie só para ${loja.email}. Vale por 24 horas e funciona uma vez.`, codigo: `${base(req)}/redefinir/${t}`, volta: '/admin', rotulo: 'Voltar às contas' }));
+      exigirAdmin(req); const loja = existe(db.loja(id)); const t = newToken(); const dias = loja.montagem ? 3 : 1;
+      db.addToken(tokenHash(t), id, 'senha', dias * 24 * HORA);
+      return page(views.linkDeSenha({ config, loja, link: `${base(req)}/redefinir/${t}`, dias }));
     }],
   ];
 

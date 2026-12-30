@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import axe from 'axe-core';
-import { PNG, subir } from './_apoio.mjs';
+import { ADMIN, PNG, subir } from './_apoio.mjs';
 
 const FOTOS = process.env.FOTOS; // pasta para guardar imagens das telas
 
@@ -135,4 +135,32 @@ test('em falta, soma dos itens e cópia de lista: legíveis e dentro da tela, do
   assert.equal(a.db.precos(ana.id)[l.itens[2].codigo].falta, true); assert.equal(a.db.precos(ana.id)[l.itens[1].codigo].falta, true, 'a busca não desmarca o que está escondido');
   await p.goto(a.base + rascunho); assert.equal(await p.locator('text=Em falta na papelaria agora').count(), 2);
   await navegador.close(); a.close();
+});
+
+test('administração no celular: criar, trazer listas, montar, voltar e entregar', async () => {
+  const a = await subir({ leitor: null }); await a.visita.post('/admin/listas', { varias: '# Colégio A | 1º ano\n1 tesoura\n# Colégio A | 2º ano\n1 cola' }, ADMIN);
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {}); const erros = [];
+  const novo = async (o) => { const p = await (await navegador.newContext({ viewport: { width: 390, height: 844 }, ...o })).newPage(); p.on('pageerror', (e) => erros.push(e.message)); return p; };
+  const p = await novo({ httpCredentials: { username: 'admin', password: 'senha-bem-comprida' }, hasTouch: true, isMobile: true }); const perguntas = []; p.on('dialog', (d) => { perguntas.push(d.message()); d.accept(); });
+  await p.goto(`${a.base}/admin`); await p.fill('#nome', 'Papelaria Girassol'); await p.fill('#whatsapp', '11 95555-0100'); await p.tap('text=Criar e montar'); await p.waitForSelector('h1:has-text("Papelaria Girassol")'); const loja = p.url();
+  await p.tap('text=2 turmas'); await p.tap('text=Trazer para a loja'); await p.waitForSelector('text=2 listas entraram na loja');
+  await p.tap('text=Preencher preços'); await p.waitForURL(/listas\/precos/); for (const c of await p.locator('input[name^="eco:"]').all()) await c.fill('5,00'); await p.tap('text=Salvar preços'); await p.waitForURL(/\/listas$/);
+  await p.tap('text=Voltar à montagem'); await p.waitForURL(loja); await p.waitForSelector('text=As listas têm todos os preços');
+  await p.tap('text=Liberar o plano'); await p.waitForSelector('text=Plano liberado por você'); assert.match(perguntas[0], /Liberar o plano/);
+  await p.tap('text=Criar link de entrega'); const mensagem = await p.inputValue('#copia'); await p.waitForURL(loja); // recarregar não cria outro link
+ 
+  const dona = await novo(); await dona.goto(mensagem.match(/http\S+/)[0]); await dona.fill('#email', 'dona@loja.com'); await dona.fill('#senha', 'senha só da loja'); await dona.click('text=Salvar senha'); await dona.waitForURL(/painel/); assert.equal(await dona.locator('.montando').count(), 0);
+  await p.goto(`${a.base}/admin`); assert.equal(await p.locator('text=Em montagem').count(), 0); assert.equal(await p.locator('h2:has-text("Com a papelaria")').count(), 1);
+  // Sem o e-mail, a pessoa vê as telas em todas as larguras.
+  const outra = (await a.visita.post('/admin/nova', { nome: 'Papelaria e Livraria Nossa Senhora da Conceição', whatsapp: '11955550100' }, ADMIN)).headers.get('location'); await a.visita.post(`${outra}/listas`, { escola: 'Colégio A' }, ADMIN);
+  const cookie = (await a.visita.post(`${outra}/montar`, {}, ADMIN)).headers.get('set-cookie').split(';')[0]; const senha = (await (await a.visita.post(`${outra}/redefinir`, {}, ADMIN)).text()).match(/\/redefinir\/[\w-]+/)[0];
+  await Promise.all([[320, 'dark'], [390, 'light'], [1280, 'light']].map(async ([width, colorScheme]) => {
+    const t = await novo({ viewport: { width, height: 844 }, colorScheme, bypassCSP: true, extraHTTPHeaders: { ...ADMIN, cookie } });
+    for (const u of ['/admin', outra, loja.replace(a.base, ''), '/admin/listas', '/listas', '/loja', senha]) {
+      await t.goto(a.base + u); await t.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; }); await t.addScriptTag({ content: axe.source });
+      assert.deepEqual((await t.evaluate(() => axe.run())).violations.map((v) => `${u} ${width}: ${v.id} ${v.nodes[0].html.slice(0, 120)}`), []); // eslint-disable-line no-undef
+      assert.ok(await t.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${u} passa da largura em ${width}`);
+    }
+  }));
+  assert.deepEqual(erros, []); await navegador.close(); a.close();
 });

@@ -1,6 +1,6 @@
 import { renderSVG } from 'uqr';
 import { html } from './html.js';
-import { DAY, ENVIOS_TESTE, GUARDAR_DIAS, RASCUNHO_DIAS, VALIDADE_DIAS, pago } from './db.js';
+import { DAY, ENVIOS_TESTE, GUARDAR_DIAS, RASCUNHO_DIAS, VALIDADE_DIAS, pago, temEmail } from './db.js';
 import { escreverListas, escreverTabela, linhaRepetida, orcaveis, preco, reais, semPreco, semSimbolo, somarItens, total } from './logica.js';
 
 const FUSO = 'America/Sao_Paulo';
@@ -21,7 +21,7 @@ const escolherCor = (atual) => html`<fieldset class="cores"><legend>Cor</legend>
 /** A imagem que acompanha o link no WhatsApp: na cor da loja, ou a do Tá na Lista. */
 const cartaoDa = (loja) => (loja ? `cartao-${loja.cor}.png` : 'cartao.png');
 const logo = (loja) => loja.logo > 0 && html`<img class="logo" src="/l/${loja.slug}/logo?v=${loja.logo}" alt="">`;
-function pagina({ config, loja, casa, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa, classe = '' }) {
+function pagina({ config, loja, casa, daAdmin, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa, classe = '' }) {
   return html`<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -39,8 +39,8 @@ ${atualizar && html`<noscript><meta http-equiv="refresh" content="8"></noscript>
 </head>
 <body class="${lado} ${casa && `cor-${casa.cor}`} ${classe}">
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
-<header class="barra">${lado === 'familia' ? html`<a class="casa" href="/l/${casa.slug}">${logo(casa)}<strong>${casa.nome}</strong></a>` : html`<a class="inicio" href="${loja ? '/painel' : '/'}">${marca}</a>`}
-${lado !== 'familia' && html`<nav aria-label="Principal">${loja
+${loja?.montagem ? html`<aside class="montando" aria-label="Montagem"><span>Você está montando <strong>${loja.nome}</strong></span><a href="/admin/${loja.id}">Voltar à montagem</a></aside>` : ''}<header class="barra">${lado === 'familia' ? html`<a class="casa" href="/l/${casa.slug}">${logo(casa)}<strong>${casa.nome}</strong></a>` : html`<a class="inicio" href="${loja ? '/painel' : daAdmin ? '/admin' : '/'}">${marca}</a>`}
+${lado !== 'familia' && html`<nav aria-label="Principal">${daAdmin ? [['/admin', 'Papelarias'], ['/admin/listas', 'Listas guardadas']].map(([u, t]) => html`<a href="${u}" ${menu === u && html`aria-current="page"`}>${t}</a>`) : loja
     ? [['/painel', 'Pedidos'], ['/listas', 'Listas'], ['/precos', 'Preços'], ['/divulgar', 'Divulgar'], ['/plano', 'Plano'], ['/loja', 'Loja']].map(([u, t]) => html`<a href="${u}" ${menu === u && html`aria-current="page"`}>${t}</a>`)
     : html`<a href="/exemplo/">Ver um exemplo</a><a href="/entrar">Entrar</a>`}</nav>`}</header>
 <main id="conteudo" tabindex="-1">${corpo}</main>
@@ -347,8 +347,8 @@ ${escolherCor(loja.cor)}
 <div class="campo"><label for="logo">Logotipo (opcional)</label><p class="nota" id="logo-dica">JPG, PNG ou WebP. Fundo branco ou transparente fica melhor.</p><input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp" aria-describedby="logo-dica"></div>${loja.logo > 0 && html`<label class="chave"><input type="checkbox" name="sem_logo" value="1"> Tirar o logotipo atual</label>`}
 <div class="acoes"><button>Salvar a cara da loja</button>${externo(`/l/${loja.slug}`, 'Ver a página', 'botao claro')}</div></form>
 <form class="folha" method="post" action="/loja"><h2>Dados da loja</h2>${campo('nome', 'Nome da papelaria', { value: loja.nome, autocomplete: 'organization', max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: fone(loja.whatsapp), type: 'tel', autocomplete: 'tel-national', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: loja.endereco, opcional: true, max: 160 })}${campo('horario', 'Horário de funcionamento (opcional)', { value: loja.horario, opcional: true, max: 120, dica: 'Exemplo: segunda a sexta, 9h às 18h; sábado, 9h às 13h' })}<button>Salvar dados</button></form>
-<form class="folha" method="post" action="/sair"><h2>Sair</h2><p>Você está na conta ${loja.email}.</p><button class="claro">Sair da conta</button></form>
-<form class="folha" method="post" action="/loja/apagar" data-confirmar="Apagar a conta, os preços e todos os pedidos? Não dá para desfazer."><h2>Apagar a conta</h2><p>Remove os preços, os pedidos e as fotos. Os links enviados deixam de funcionar.</p>${campo('senha', 'Sua senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button class="claro perigo">Apagar conta</button></form>`,
+<form class="folha" method="post" action="/sair"><h2>Sair</h2><p>${loja.montagem ? 'Você está montando esta loja. Ao sair, volta para a administração.' : `Você está na conta ${loja.email}.`}</p><button class="claro">Sair da conta</button></form>
+${!loja.montagem && html`<form class="folha" method="post" action="/loja/apagar" data-confirmar="Apagar a conta, os preços e todos os pedidos? Não dá para desfazer."><h2>Apagar a conta</h2><p>Remove os preços, os pedidos e as fotos. Os links enviados deixam de funcionar.</p>${campo('senha', 'Sua senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button class="claro perigo">Apagar conta</button></form>`}`,
 });
 
 export function plano({ config, loja, payment, link, podePagar, erro }) {
@@ -377,15 +377,77 @@ export const entrar = ({ config, erro, email = '' }) => simples({
   corpo: html`<h1>Entrar</h1>${alerta(erro)}<form method="post" action="/entrar">${campo('email', 'E-mail', { type: 'email', value: email, autocomplete: 'email' })}${campo('senha', 'Senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button>Entrar</button></form>
 <p>Esqueceu a senha? ${config.contactEmail ? html`Escreva para <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : 'Fale com a gente'} usando o e-mail da conta.</p><p>Ainda não tem conta? <a href="/criar-conta">Criar conta</a></p>`,
 });
-export const novaSenha = ({ config, token, erro }) => simples({ config, titulo: 'Nova senha | Tá na Lista', corpo: html`<h1>Criar nova senha</h1>${alerta(erro)}<form method="post" action="/redefinir/${token}">${campo('senha', 'Nova senha', { type: 'password', autocomplete: 'new-password', min: 10, max: 200, dica: SENHA })}<button>Salvar senha</button></form>` });
+export const novaSenha = ({ config, token, loja, email, erro }) => simples({
+  config, titulo: 'Nova senha | Tá na Lista',
+  corpo: html`${loja.montagem ? html`<h1>${loja.nome} está pronta</h1><p>Crie a sua senha. A partir daí, só você entra na conta.</p>` : html`<h1>Criar nova senha</h1>`}${alerta(erro)}<form method="post" action="/redefinir/${token}">${loja.montagem ? campo('email', 'E-mail para entrar', { type: 'email', value: email, autocomplete: 'email' }) : ''}${campo('senha', 'Nova senha', { type: 'password', autocomplete: 'new-password', min: 10, max: 200, dica: SENHA })}${loja.montagem ? html`<p class="nota">Ao criar a senha, você concorda com os <a href="/termos">termos</a> e a <a href="/privacidade">privacidade</a>.</p>` : ''}<button>Salvar senha</button></form>`,
+});
 export const recado = ({ config, titulo, texto, codigo, volta = '/', rotulo = 'Ir para o início' }) => simples({ config, titulo, corpo: html`<h1>${titulo}</h1><p>${texto}</p>${codigo && copiar(codigo, 'Copiar link', 'Link')}${volta && html`<p><a class="botao" href="${volta}">${rotulo}</a></p>`}` });
 
-export const admin = ({ config, lojas, receita, erro, v = {} }) => simples({
-  config, titulo: 'Administração | Tá na Lista',
-  corpo: html`<h1>Papelarias</h1><p>${n(lojas.length, 'conta', 'contas')}, ${lojas.filter((l) => pago(l)).length} com plano ativo. ${n(receita.n, 'pagamento', 'pagamentos')}, ${reais(receita.total)} antes de taxas.</p>
-<p><a href="/admin/copia" download>Baixar uma cópia dos dados</a></p>
-${alerta(erro)}<details ${erro ? 'open' : ''}><summary>Montar uma papelaria nova</summary><p class="nota">Use quando a papelaria contratar. Você cadastra as listas e os preços e, no fim, manda o link para a papelaria criar a senha. A partir daí, o seu acesso acaba.</p><form method="post" action="/admin/nova">${campo('nome', 'Nome da papelaria', { value: v.nome, max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: v.whatsapp, type: 'tel', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: v.endereco, opcional: true, max: 160 })}${campo('email', 'E-mail de quem cuida da papelaria', { value: v.email, type: 'email' })}<button>Criar conta</button></form></details>
-<ul class="contas">${lojas.map((l) => html`<li><h2>${l.nome}</h2><p>${situacao(l)} ${n(l.pedidos, 'pedido recebido', 'pedidos recebidos')}, ${n(l.confirmados, 'confirmado', 'confirmados')}. ${n(l.listas, 'lista de escola', 'listas de escolas')}.</p><p>Leitura de fotos: ${n(l.leituras, 'leitura', 'leituras')}, ${n(l.tokens_entrada, 'token', 'tokens')} de entrada e ${l.tokens_saida.toLocaleString('pt-BR')} de saída.</p><p>${l.email}<br>${fone(l.whatsapp)}<br>Criada em ${dia(l.criado_em)}</p><div class="acoes">${l.montagem ? html`<form method="post" action="/admin/${l.id}/montar"><button>Montar a loja ${l.nome}</button></form>` : ''}<form method="post" action="/admin/${l.id}/redefinir"><button class="claro">Criar link de senha para ${l.nome}</button></form></div></li>`)}</ul>`,
+/* ----- Administração ----- */
+const daAdmin = (p) => pagina({ lado: 'loja', daAdmin: true, ...p, corpo: html`<div class="coluna">${p.corpo}</div>` });
+/** O caminho de uma montagem, na ordem em que o trabalho acontece. Cada passo abre a loja na tela certa. */
+function montagem({ config, loja, faltam, temGuardadas }) {
+  return [
+    { nome: 'Listas das escolas', feito: loja.listas > 0, falta: 'Cadastrar as listas', texto: `${n(loja.listas, 'cadastrada', 'cadastradas')}. O pacote tem até ${config.listasDoPacote}.${loja.listas || !temGuardadas ? '' : ' Dá para trazer as guardadas, logo abaixo.'}`, para: '/listas', acao: loja.listas ? 'Abrir as listas' : 'Cadastrar listas' },
+    { nome: 'Preços', feito: loja.listas > 0 && !faltam, falta: loja.listas ? `${n(faltam, 'item', 'itens')} sem preço` : 'Preencher os preços', texto: !loja.listas ? 'Ficam para depois das listas.' : faltam ? `${n(faltam, 'item das listas está', 'itens das listas estão')} sem preço.` : 'As listas têm todos os preços.', para: faltam ? '/listas/precos' : '/precos', acao: faltam ? 'Preencher preços' : 'Abrir os preços' },
+    { nome: 'Cara da loja', feito: loja.logo > 0 || loja.cor !== 'azul' || Boolean(loja.horario), falta: 'Pôr logotipo, cor e horário', texto: 'Logotipo, cor e horário.', para: '/loja', acao: 'Abrir a loja' },
+    { nome: 'Pagamento', feito: pago(loja), falta: 'Receber o pagamento', texto: pago(loja) ? `Plano ativo até ${dia(loja.pago_ate)}.` : `${reais(config.priceCents)}, uma vez só.`, para: '/plano', acao: 'Abrir a cobrança' },
+  ];
+}
+const comoEsta = (l) => (pago(l) ? `Plano ativo até ${dia(l.pago_ate)}` : l.pago_ate ? 'Plano terminado' : l.envios ? `No teste, ${l.envios === 1 ? 'resta' : 'restam'} ${n(l.envios, 'orçamento', 'orçamentos')}` : 'Usou todo o teste');
+export function admin({ config, lojas, receita, acervo, erro, v = {} }) {
+  const [montando, entregues] = [lojas.filter((l) => l.montagem), lojas.filter((l) => !l.montagem)];
+  const ficha = (l, classe, texto, acao) => html`<li data-nome="${l.nome} ${temEmail(l) && l.email} ${l.whatsapp}"><a class="${classe}" href="/admin/${l.id}"><b>${l.nome}</b>${texto}${acao && html`<strong>${acao}</strong>`}</a></li>`;
+  return daAdmin({
+    config, menu: '/admin', titulo: 'Administração | Tá na Lista',
+    corpo: html`${topo('Papelarias', lojas.length ? `${n(lojas.length, 'conta', 'contas')}, ${lojas.filter((l) => pago(l)).length} com plano ativo. Recebido pelo site: ${reais(receita.total)}, antes de taxas.` : 'Cadastre a primeira papelaria e monte a loja dela.')}${alerta(erro)}
+<details class="folha" ${(erro || !lojas.length) && 'open'}><summary>Montar uma papelaria nova</summary><p class="nota">Você cadastra as listas e os preços. No fim, a papelaria cria a senha dela, e o seu acesso acaba.</p><form method="post" action="/admin/nova">${campo('nome', 'Nome da papelaria', { value: v.nome, max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: v.whatsapp, type: 'tel', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: v.endereco, opcional: true, max: 160 })}${campo('email', 'E-mail da papelaria (opcional)', { value: v.email, type: 'email', opcional: true, dica: 'Sem ele, a própria papelaria escreve ao criar a senha.' })}<button>Criar e montar</button></form></details>
+${lojas.length > 6 && html`<div class="campo" data-busca hidden><label for="busca">Buscar papelaria</label><input type="text" id="busca" autocomplete="off"></div>`}
+${montando.length > 0 && html`<h2 class="outra">Em montagem <span class="conta">${montando.length}</span></h2><ul class="fichas">${montando.map((l) => {
+    const passos = montagem({ config, loja: l, faltam: l.faltam }); const proximo = passos.find((p) => !p.feito);
+    return ficha(l, 'orcar', html`<span>${proximo ? `Agora: ${proximo.falta.charAt(0).toLowerCase()}${proximo.falta.slice(1)}` : 'Pronta para entregar'}</span><small>${passos.filter((p) => p.feito).length} de ${passos.length} etapas</small>`, proximo ? 'Continuar' : 'Entregar');
+  })}</ul>`}
+${entregues.length > 0 && html`<h2 class="outra">Com a papelaria</h2><ul class="fichas">${entregues.map((l) => ficha(l, '', html`<span>${comoEsta(l)}</span><small>${l.listas ? l.pedidos ? `${n(l.pedidos, 'pedido recebido', 'pedidos recebidos')}, o último em ${dia(l.ultimo)}` : `${n(l.listas, 'lista', 'listas')}, nenhum pedido ainda` : 'Ainda não cadastrou lista'}</small>`))}</ul>`}
+<div class="folha depois"><h2>Listas guardadas</h2><p>${acervo ? `${n(acervo, 'lista pronta', 'listas prontas')} para usar em qualquer papelaria que você montar.` : 'Toda lista que você cadastrar em uma montagem fica guardada para a próxima papelaria.'}</p><div class="acoes"><a class="botao claro" href="/admin/listas">Abrir as listas guardadas</a></div></div>
+<div class="folha"><h2>Cópia dos dados</h2><p>Baixe toda semana e guarde em lugar seguro: ela tem dados de famílias e de lojas.</p><div class="acoes"><a class="botao claro" href="/admin/copia" download>Baixar uma cópia</a></div></div>`,
+  });
+}
+
+export function adminLoja({ config, loja, faltam, acervo, link, trazidas, podeLiberar }) {
+  const passos = montagem({ config, loja, faltam, temGuardadas: acervo.some((l) => !l.jaTem) }); const vez = passos.findIndex((p) => !p.feito);
+  const abrirEm = (p, classe) => html`<form method="post" action="/admin/${loja.id}/montar"><input type="hidden" name="para" value="${p.para}"><button class="${classe}">${p.acao}</button></form>`;
+  const senha = (texto, classe) => html`<form method="post" action="/admin/${loja.id}/redefinir"><button class="${classe}">${texto}</button></form>`;
+  const novas = acervo.filter((l) => !l.jaTem); const mostrar = `Oi! A página da ${loja.nome} já pode ser vista: ${link}\nEscolha uma escola e faça um pedido de teste, como se fosse uma família. O que você mudaria?`;
+  return daAdmin({
+    config, menu: '/admin', titulo: `${loja.nome} | Administração`,
+    corpo: html`<p><a class="volta" href="/admin">Voltar às papelarias</a></p>${topo(loja.nome, loja.montagem ? vez < 0 ? 'Tudo pronto para entregar.' : `${passos.filter((p) => p.feito).length} de ${passos.length} etapas prontas.` : `${comoEsta(loja)}.`)}
+${loja.montagem ? html`${trazidas > 0 && html`<p class="aviso" role="status">${n(trazidas, 'lista entrou', 'listas entraram')} na loja. Confira os itens com a papelaria.</p>`}<div class="folha"><h2>Montagem</h2><ol class="passos">${passos.map((p, x) => html`<li class="${p.feito ? 'pronto' : x === vez && 'vez'}"><div><h3>${p.nome}${p.feito && html`<span class="so-leitor">, feito</span>`}</h3><p>${p.texto}</p>${abrirEm(p, x === vez ? '' : 'fino')}</div></li>`)}<li class="${vez < 0 && 'vez'}"><div><h3>Entrega</h3><p>A papelaria cria a senha, e o seu acesso acaba.</p>${senha('Criar link de entrega', vez < 0 ? '' : 'fino')}</div></li></ol></div>
+${novas.length > 0 && html`<form class="folha" method="post" action="/admin/${loja.id}/listas"><h2>Trazer listas guardadas</h2><p>Marque as escolas que os clientes desta loja procuram. Vão só os itens, sem preço.</p><div class="trazer">${porEscola(novas).map(([escola, turmas]) => html`<label class="chave"><input type="checkbox" name="escola" value="${escola}"><span>${escola}<small>${n(turmas.length, 'turma', 'turmas')}: ${turmas.map((t) => t.turma).join(', ')}</small></span></label>`)}</div><button>Trazer para a loja</button></form>`}
+${loja.listas > 0 && html`<div class="folha"><h2>Mostrar para a papelaria</h2>${balao(mostrar)}<div class="acoes">${externo(zap(loja.whatsapp, mostrar), 'Enviar no WhatsApp')}${externo(`/l/${loja.slug}`, 'Ver a página', 'botao claro')}</div></div>`}`
+    : html`<div class="folha"><h2>Uso</h2><p>${n(loja.listas, 'lista de escola', 'listas de escolas')}. ${n(loja.pedidos, 'pedido recebido', 'pedidos recebidos')}, ${n(loja.confirmados, 'confirmado', 'confirmados')}.</p>${loja.ultimo && html`<p>Último pedido em ${dia(loja.ultimo)}.</p>`}<div class="acoes">${externo(`/l/${loja.slug}`, 'Ver a página', 'botao claro')}</div></div>
+<div class="folha"><h2>Esqueceu a senha?</h2><p>O link vai só para o e-mail da conta: ${loja.email}.</p>${senha('Criar link de nova senha', 'claro')}</div>`}
+<div class="folha"><h2>Contato</h2><p>${externo(`https://wa.me/55${loja.whatsapp}`, fone(loja.whatsapp), '')}</p><p>${temEmail(loja) ? loja.email : 'E-mail ainda não informado'}</p>${loja.endereco && html`<p>${loja.endereco}</p>`}<p class="nota">Conta criada em ${dia(loja.criado_em)}.${loja.leituras > 0 && ` ${n(loja.leituras, 'leitura de foto', 'leituras de foto')}, ${n(loja.tokens_entrada, 'token', 'tokens')} de entrada e ${loja.tokens_saida.toLocaleString('pt-BR')} de saída.`}</p></div>
+${pago(loja) ? !loja.pagamentos && html`<form class="folha" method="post" action="/admin/${loja.id}/plano" data-confirmar="Voltar esta papelaria para o teste grátis?"><h2>Plano liberado por você</h2><p>Não houve pagamento pelo site.</p><button class="claro" name="acao" value="tirar">Voltar para o teste</button></form>`
+    : podeLiberar && html`<form class="folha" method="post" action="/admin/${loja.id}/plano" data-confirmar="Liberar o plano desta papelaria até ${dia(config.seasonEnd)}?"><h2>Pagou por fora?</h2><p>Libera o plano até ${dia(config.seasonEnd)}. Não conta como recebido pelo site.</p><button class="claro" name="acao" value="liberar">Liberar o plano</button></form>`}
+${loja.montagem && !pago(loja) ? html`<form method="post" action="/admin/${loja.id}/apagar" data-confirmar="Apagar esta loja, com as listas, os preços e os pedidos? Não dá para desfazer."><button class="fino perigo">Apagar esta loja</button></form>` : ''}`,
+  });
+}
+export function linkDeSenha({ config, loja, link, dias }) {
+  const entrega = `Oi! A página da ${loja.nome} está pronta. Crie a sua senha neste link: ${link}\nEle vale por ${dias} dias e funciona uma vez. Depois disso, só você entra na conta.`;
+  return daAdmin({
+    config, menu: '/admin', titulo: 'Link de senha | Administração',
+    corpo: html`<p><a class="volta" href="/admin/${loja.id}">Voltar para ${loja.nome}</a></p>${loja.montagem ? html`${topo('Link de entrega', 'Quem abrir este link fica com a conta. Mande só para a pessoa responsável.')}<div class="folha">${copiar(entrega, 'Copiar mensagem', 'Mensagem')}<div class="acoes">${externo(zap(loja.whatsapp, entrega), 'Enviar no WhatsApp')}</div></div>`
+    : html`${topo('Link de nova senha', `Envie só para ${loja.email}. Vale por 24 horas e funciona uma vez.`)}<div class="folha">${copiar(link, 'Copiar link', 'Link')}</div>`}`,
+  });
+}
+export const acervo = ({ config, listas, erros = [], salvas = 0 }) => daAdmin({
+  config, menu: '/admin/listas', titulo: 'Listas guardadas | Administração',
+  corpo: html`${topo('Listas guardadas', listas.length ? `${n(listas.length, 'lista', 'listas')} de ${n(porEscola(listas).length, 'escola', 'escolas')}, sem preço. Leve para qualquer loja em montagem.` : 'O que você cadastrar em uma montagem aparece aqui sozinho. Também dá para colar antes das visitas.')}
+${erros.length > 0 && html`<div class="aviso" role="alert"><p>${salvas > 0 && `${n(salvas, 'lista foi salva', 'listas foram salvas')}. `}Confira:</p><ul class="simples">${erros.slice(0, 8).map((e) => html`<li>${e}</li>`)}</ul></div>`}
+<details class="folha" ${(!listas.length || erros.length > 0) && 'open'}><summary>Guardar listas novas</summary><form method="post" action="/admin/listas"><label for="varias">Listas</label><p class="nota" id="varias-dica">Comece cada lista com uma linha assim: # Escola | Turma. A mesma escola e turma substitui a anterior.</p><textarea id="varias" name="varias" rows="8" required aria-describedby="varias-dica" placeholder="# Colégio Exemplo | 4º ano&#10;2 cadernos universitários&#10;1 tesoura sem ponta"></textarea><button>Guardar listas</button></form></details>
+${porEscola(listas).length > 6 && html`<div class="campo" data-busca hidden><label for="busca">Buscar a escola</label><input type="text" id="busca" autocomplete="off"></div>`}
+${porEscola(listas).map(([escola, turmas]) => html`<div class="divisoria" data-nome="${escola}"><details><summary>${escola}<small>${n(turmas.length, 'turma', 'turmas')}</small></summary><div class="guardada">${turmas.map((l) => html`<h2>${l.turma}</h2><ul class="simples">${l.itens.map((i) => html`<li>${i.qtd} × ${i.nome}</li>`)}</ul>`)}<form method="post" action="/admin/listas/tirar" data-confirmar="Tirar as listas desta escola daqui? As lojas que já receberam não mudam."><input type="hidden" name="escola" value="${escola}"><button class="fino perigo">Tirar esta escola</button></form></div></details></div>`)}
+${listas.length > 0 && html`<details class="folha"><summary>Copiar todas em texto</summary>${copiar(escreverListas(listas), 'Copiar', 'Listas em texto')}</details>`}`,
 });
 
 const dono = (config) => config.sellerName || 'a pessoa responsável pelo Tá na Lista';
@@ -394,7 +456,7 @@ export const privacidade = (config) => simples({
   config, noindex: false, titulo: 'Privacidade | Tá na Lista',
   corpo: html`<h1>Privacidade</h1><p>Quem cuida dos seus dados é ${dono(config)}. Fale com a gente ${contatoDe(config)}.</p>
 <h2>Se você mandou uma lista</h2><ul><li>Guardamos ${config.fotos && 'a foto, '}os itens, o seu nome e o seu WhatsApp, para a papelaria escolhida montar o orçamento.</li>${config.fotos && html`<li>A foto ou o PDF é lido por inteligência artificial da Anthropic, uma empresa dos Estados Unidos, que pode guardar o conteúdo por até 30 dias por segurança.</li>`}<li>Não precisamos do nome da criança. Se ele aparecer na foto, cubra antes de mandar.</li><li>Quem tem o link do pedido consegue ver o pedido. Compartilhe só com quem precisa.</li></ul>
-<h2>Se você é papelaria</h2><p>Guardamos nome, logotipo, WhatsApp, endereço, horário, e-mail, preços, um resumo da senha que não permite descobri-la e a situação de cada pagamento, processado ${config.stripeKey ? 'pela Stripe. O número do cartão fica só com ela' : config.abacatePayKey ? 'pela AbacatePay' : 'por uma empresa de pagamentos'}. Se você contratou a montagem, entramos na sua conta para cadastrar as listas e os preços. Esse acesso acaba quando você cria a sua senha.</p>
+<h2>Se você é papelaria</h2><p>Guardamos nome, logotipo, WhatsApp, endereço, horário, e-mail, preços, um resumo da senha que não permite descobri-la e a situação de cada pagamento, processado ${config.stripeKey ? 'pela Stripe. O número do cartão fica só com ela' : config.abacatePayKey ? 'pela AbacatePay' : 'por uma empresa de pagamentos'}. Se você contratou a montagem, entramos na sua conta para cadastrar as listas e os preços. Esse acesso acaba quando você cria a sua senha. As listas de escola que nós cadastramos podem servir para montar outras papelarias; os seus preços, não.</p>
 <h2>Por quanto tempo</h2><p>Listas que não viraram pedido são apagadas em ${RASCUNHO_DIAS} dias. Pedidos e fotos são apagados em ${GUARDAR_DIAS} dias. Até confirmar, a família pode apagar a lista na própria página. A papelaria pode apagar a conta quando quiser. O registro dos pagamentos continua, sem ligação com a conta.</p>
 <p>Usamos um único cookie, para manter a papelaria na conta. O endereço IP fica só na memória do servidor, por até uma hora, para evitar abuso. O celular da família lembra as listas que ela abriu, só naquele aparelho, para ela voltar ao pedido.</p>
 <h2>Seus direitos</h2><p>Você pode pedir acesso, correção ou exclusão dos seus dados ${contatoDe(config)}.</p>`,

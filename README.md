@@ -36,10 +36,10 @@ O `claude-opus-5-6` exige que a Anthropic guarde os dados por 30 dias. Se um mod
 
 O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito por você.
 
-1. Em `/admin`, abra "Montar uma papelaria nova" e crie a conta com os dados dela.
-2. Toque em "Montar a loja". Você entra na conta dela por um dia.
-3. Em **Plano**, gere a cobrança para ela pagar na hora.
-4. Em **Listas**, abra "Cadastrar uma lista", escreva a escola e a turma e mande a foto ou o PDF, ou digite os itens. Pode mandar a próxima enquanto a anterior é lida. Confira cada uma com a foto do lado. Se já tiver o texto, cole várias de uma vez neste formato:
+1. Em `/admin`, abra "Montar uma papelaria nova". Bastam o nome e o WhatsApp: sem e-mail, a papelaria escreve o dela no fim.
+2. A página da loja mostra as etapas e o que falta. Cada botão entra na conta dela, por um dia, já na tela certa. A faixa amarela leva de volta à montagem.
+3. Se alguma escola já está em **Listas guardadas**, marque em "Trazer listas guardadas". Vão só os itens, sem preço, e só as turmas que a loja ainda não tem.
+4. Para as outras, em **Listas**, abra "Cadastrar uma lista", escreva a escola e a turma e mande a foto ou o PDF, ou digite os itens. Pode mandar a próxima enquanto a anterior é lida. Confira cada uma com a foto do lado. Se já tiver o texto, cole várias de uma vez neste formato:
 
 ```text
 # Colégio Exemplo | 4º ano
@@ -52,13 +52,16 @@ O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito p
 
 5. Em **Preços**, cole a planilha dela. Depois, em Listas, toque em "Preencher todos de uma vez". A tela mostra só o que falta e tem uma mensagem pronta para pedir os preços pelo WhatsApp. A resposta pode ser colada em Preços.
 6. Em **Divulgar**, imprima o cartaz.
-7. Volte ao `/admin`, crie o link de senha e envie para a papelaria. Quando ela cria a senha, o seu acesso termina.
+7. Volte à montagem e gere a cobrança. Se ela pagou por fora, use "Liberar o plano": não entra no total recebido pelo site.
+8. Crie o link de entrega e envie pelo WhatsApp. Vale por 3 dias. Quando a papelaria cria a senha, o seu acesso termina.
+
+Toda lista cadastrada durante uma montagem fica em **Listas guardadas**, com a última versão salva. O que a papelaria muda depois da entrega é só dela. Também dá para colar listas ali antes das visitas.
 
 A papelaria decide se liga a **resposta na hora**. Ela só vale para listas de escola com todos os preços e sem itens escritos pela família. As outras sempre passam por conferência.
 
 ## Dia a dia
 
-- `/admin` mostra papelarias, pagamentos, pedidos e gasto de leitura.
+- `/admin` mostra o que está em montagem, as lojas entregues, o total recebido e, em cada loja, os pedidos e o gasto de leitura.
 - Se alguém esquecer a senha, crie o link em `/admin` e envie **só para o e-mail da conta**.
 - Os dados ficam em um arquivo só, no volume `/data`. Baixe uma cópia em `/admin` toda semana e antes de atualizar. Ela tem dados de famílias e lojas: guarde em lugar seguro e apague as antigas.
 - Para devolver um pagamento, use o painel da Stripe ou da AbacatePay.
