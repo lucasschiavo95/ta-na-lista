@@ -336,11 +336,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Conta */
-    ['GET', /^\/criar-conta$/, (req) => (lojaAtual(req) ? ir('/painel') : page(views.criarConta({ config })))],
+    ['GET', /^\/criar-conta$/, (req, _, __, url) => (lojaAtual(req) ? ir('/painel') : page(views.criarConta({ config, v: { nome: umaLinha(url.searchParams.get('nome')).slice(0, 60), cor: url.searchParams.get('cor') } })))],
     ['POST', /^\/criar-conta$/, async (req) => {
       const form = await formulario(req);
       const v = Object.fromEntries(['nome', 'whatsapp', 'endereco', 'email'].map((k) => [k, umaLinha(form.get(k)).slice(0, 160)]));
-      const de = (erro) => page(views.criarConta({ config, erro, v }), 400);
+      v.cor = form.get('cor'); const de = (erro) => page(views.criarConta({ config, erro, v }), 400);
       const d = { nome: lerNome(v.nome), whatsapp: lerWhatsapp(v.whatsapp), endereco: v.endereco, email: lerEmail(v.email), senha: lerSenha(form.get('senha')) };
       if (!d.nome) return de('Escreva o nome da papelaria, com 2 a 60 letras.');
       if (!d.whatsapp) return de('Confira o WhatsApp: use o DDD e o número.');
@@ -348,6 +348,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       if (!d.senha) return de('A senha precisa ter pelo menos 10 caracteres.');
       limite(`conta:${ip(req)}`, 5);
       const id = db.criarLoja({ ...d, senha: await hashPassword(d.senha) });
+      if (id && Object.hasOwn(views.CORES, v.cor ?? '')) db.mudarCor(id, v.cor);
       return id ? abrirSessao(id) : de('Já existe uma conta com esse e-mail. Entre com a sua senha.');
     }],
     ['GET', /^\/entrar$/, (req) => (lojaAtual(req) ? ir('/painel') : page(views.entrar({ config })))],
@@ -368,7 +369,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Papelaria */
-    ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); return page(views.painel({ config, loja: db.loja(id), pedidos: db.pedidos(id) })); }],
+    ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); const pedidos = db.pedidos(id); return page(views.painel({ config, loja: db.loja(id), pedidos, ...(!pedidos.length && { listas: db.listas(id).length, faltam: faltandoPreco(id).length }) })); }],
     ['GET', /^\/painel\/novidades$/, (req, _, __, url) => {
       const pedidos = db.pedidos(exigirLoja(req).id); const agora = Date.now(); const desde = Number(url.searchParams.get('desde')) || agora;
       return json({ atual: views.assinatura(pedidos), agora, novos: views.novidades(pedidos, desde, agora) });

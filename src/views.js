@@ -17,6 +17,7 @@ const naLista = (i) => !linhaRepetida(i) && html`<small>Na lista: ${i.linha}</sm
 const marca = html`<span class="borracha"><span><b>Tá na</b></span><span><b>Lista</b></span></span>`;
 /** Cores que a papelaria pode escolher. Todas têm contraste conferido nos dois temas; vermelho fica de fora porque aqui ele quer dizer erro. */
 export const CORES = { azul: 'Azul', verde: 'Verde', petroleo: 'Petróleo', roxo: 'Roxo', rosa: 'Rosa', grafite: 'Grafite' };
+const escolherCor = (atual) => html`<fieldset class="cores"><legend>Cor</legend>${Object.entries(CORES).map(([id, nome]) => html`<label class="cor-${id}"><input type="radio" name="cor" value="${id}" ${atual === id && 'checked'}>${nome}</label>`)}</fieldset>`;
 const logo = (loja) => loja.logo > 0 && html`<img class="logo" src="/l/${loja.slug}/logo?v=${loja.logo}" alt="">`;
 function pagina({ config, loja, casa, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa, classe = '' }) {
   return html`<!doctype html>
@@ -77,6 +78,9 @@ export const inicio = ({ config }) => pagina({
 <h3>Nós cadastramos</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz para o balcão.</p>
 <h3>A família se atende</h3><p>Com a resposta na hora ligada, o orçamento aparece assim que ela pede, até de noite. Se a turma não estiver lá, ela ${config.fotos ? 'manda a foto da lista' : 'cola ou digita a lista'}.</p>
 <h3>Você separa e entrega</h3><p>O pedido confirmado chega com nome, escola e valor. O pagamento é direto na sua loja.</p></div></section>
+<section class="faixa propria"><form action="/exemplo/" data-aparencia><div><h2>Veja com o nome da sua papelaria</h2><p>Escreva o nome, escolha a cor e abra o exemplo como se a loja já fosse sua. Não precisa de conta.</p>
+<div class="campo"><label for="loja">Nome da papelaria</label><input type="text" id="loja" name="loja" maxlength="60" autocomplete="organization"></div>${escolherCor('azul')}<button>Abrir o exemplo da minha loja</button></div>
+<div class="previa celular cor-azul" data-previa aria-hidden="true"><div class="casa"><strong>Sua papelaria</strong></div><div class="faixa-previa"><b>Escolha a escola e a turma</b></div>${[['Colégio do bairro', '3º ano', '4º ano'], ['Escola da rua de trás', '1º ano', '2º ano']].map(([e, ...ts]) => html`<div class="divisoria"><div><b>${e}</b><div class="turmas">${ts.map((x) => html`<span class="botao claro">${x}</span>`)}</div></div></div>`)}</div></form></section>
 <section class="oferta"><div><h2><span>${precoRedondo(config.priceCents)}</span> pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p><a class="botao sobre" href="/criar-conta">Criar conta grátis</a></div><ul>
 <li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li>${config.fotos && html`<li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li>`}<li>Página com o seu logotipo, a sua cor e o seu horário</li><li>Um link para cada turma, para mandar no grupo de pais</li><li>Aviso com som quando chega uma lista</li><li>Cartaz com QR Code para imprimir</li></ul></section>
 <section class="faixa perguntas"><h2>Perguntas comuns</h2>
@@ -84,7 +88,7 @@ export const inicio = ({ config }) => pagina({
 <details><summary>Preciso trocar o meu sistema de caixa?</summary><p>Não. O Tá na Lista funciona ao lado dele. Ele não controla o estoque nem emite nota.</p></details>
 <details><summary>O que eu preciso passar para vocês?</summary><p>As listas das escolas que mais aparecem na sua loja e os preços dos itens, em planilha, foto da tabela ou do seu jeito.</p></details>
 <details><summary>Posso conferir antes de a família ver?</summary><p>Pode, você escolhe. Ligando a resposta na hora, a família recebe o orçamento assim que pede uma lista com todos os preços preenchidos. Desligada, você confere cada um antes de enviar.</p></details>
-<details><summary>E se a leitura errar?</summary><p>A família confere os itens antes de pedir, e você confere de novo ${config.fotos ? 'com a foto do lado. Um pedido feito por foto nunca é respondido sozinho.' : 'antes de enviar o orçamento.'}</p></details>
+${config.fotos && html`<details><summary>E se a leitura da foto errar?</summary><p>A família confere os itens antes de pedir, e você confere de novo com a foto do lado. Um pedido feito por foto nunca é respondido sozinho.</p></details>`}
 <details><summary>A família paga por aqui?</summary><p>Não. O pagamento é feito direto na sua loja, do seu jeito.</p></details>
 <details><summary>O WhatsApp é automático?</summary><p>O Tá na Lista prepara a mensagem com o link. Você toca no botão e envia pelo seu próprio WhatsApp.</p></details></section>`,
 });
@@ -190,7 +194,18 @@ const resumo = (pedidos) => {
   return enviados.length > 0 && html`<dl class="resumo"><div><dt>Enviados</dt><dd>${enviados.length}</dd></div><div><dt>Viraram pedido</dt><dd>${fechados.length}</dd></div><div><dt>Soma</dt><dd>${reais(fechados.reduce((s, p) => s + total(p, daOpcao), 0))}</dd></div></dl>`;
 };
 const som = html`<div class="som"><label class="chave"><input type="checkbox" data-som> Tocar um som quando chegar lista</label><button type="button" class="claro" data-ouvir hidden>Ouvir</button><small data-som-nota>Deixe o Tá na Lista aberto no computador do balcão.</small></div>`;
-export function painel({ config, loja, pedidos }) {
+/** Loja nova: o que falta para a página funcionar, na ordem em que faz sentido. Divulgar vem por último: antes disso a família abriria uma página vazia. */
+function primeirosPassos({ loja, listas, faltam }) {
+  const passos = [
+    [listas > 0, 'Cadastre a primeira lista', 'Escolha a escola que mais aparece no balcão.', '/listas', 'Cadastrar lista'],
+    [listas > 0 && !faltam, 'Preencha os preços', faltam ? `${n(faltam, 'item das suas listas está', 'itens das suas listas estão')} sem preço.` : 'Com todos os preços, a família pode receber o orçamento na hora.', faltam ? '/listas/precos' : '/precos', 'Preencher preços'],
+    [loja.logo > 0 || loja.cor !== 'azul' || Boolean(loja.horario), 'Deixe com a cara da loja', 'Logotipo, cor e horário aparecem para as famílias.', '/loja', 'Personalizar'],
+    [false, 'Mande o link para as famílias', 'No WhatsApp ou no cartaz com QR Code.', '/divulgar', 'Divulgar'],
+  ];
+  const vez = passos.findIndex(([feito]) => !feito);
+  return html`<div class="folha"><h2>${vez ? 'Continue a montagem' : 'Comece por aqui'}</h2><ol class="passos">${passos.map(([feito, titulo, texto, link, acao], x) => html`<li class="${feito ? 'pronto' : x === vez && 'vez'}"><div><h3>${feito || x === vez ? titulo : html`<a href="${link}">${titulo}</a>`}${feito && html`<span class="so-leitor">, feito</span>`}</h3>${!feito && html`<p>${texto}</p>`}${x === vez && html`<a class="botao" href="${link}">${acao}</a>`}</div></li>`)}</ol>${listas > 0 && html`<p class="nota">Quer ver como fica? ${externo(`/l/${loja.slug}`, 'Mande uma lista de teste', '')}.</p>`}</div>`;
+}
+export function painel({ config, loja, pedidos, listas = 0, faltam = 0 }) {
   const orcar = pedidos.filter((p) => p.etapa === 'orcar').length;
   const grupo = (etapa, titulo, vazio) => {
     const lista = pedidos.filter((p) => p.etapa === etapa);
@@ -198,10 +213,10 @@ export function painel({ config, loja, pedidos }) {
   };
   return deLoja({
     config, loja, menu: '/painel', atual: assinatura(pedidos), largura: pedidos.length > 0 && 'mesa', titulo: `${orcar ? `(${orcar}) ` : ''}Pedidos | Tá na Lista`,
-    corpo: html`${daLoja(loja)}${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : pedidos.length ? 'Tudo orçado' : 'Pronto para receber listas', situacao(loja))}
+    corpo: html`${daLoja(loja)}${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : pedidos.length ? 'Tudo orçado' : listas ? 'Pronto para receber listas' : 'Vamos montar a sua loja', situacao(loja))}
 ${resumo(pedidos)}${pedidos.length > 0 && som}${pedidos.length > 6 && html`<div class="campo procurar" data-busca hidden><label for="busca">Buscar por nome, escola ou telefone</label><input type="text" id="busca" autocomplete="off"></div>`}
 ${pedidos.length ? html`<div class="quadro"><section>${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}</section><section>${grupo('separar', 'Para separar', 'Nada para separar.')}</section><section>${grupo('pronto', 'Prontos para retirada', 'Nada pronto ainda.')}${grupo('enviado', 'Esperando a família')}${grupo('entregue', 'Entregues')}</section></div>`
-    : html`<div class="folha"><h2>Falta só as famílias saberem</h2><p>Mande o seu link no WhatsApp ou imprima o cartaz com o QR Code. As listas aparecem aqui.</p><div class="acoes"><a class="botao" href="/divulgar">Divulgar a minha loja</a>${externo(`/l/${loja.slug}`, 'Mandar uma lista de teste', 'botao claro')}</div></div>${som}`}`,
+    : html`${primeirosPassos({ loja, listas, faltam })}${som}`}`,
   });
 }
 
@@ -313,7 +328,7 @@ export const minhaLoja = ({ config, loja, erro, salvo }) => deLoja({
   corpo: html`${topo('Minha loja', 'É assim que as famílias encontram você.')}${alerta(erro)}${salvo && html`<p class="aviso" role="status">Dados salvos.</p>`}
 <form class="folha" method="post" action="/loja/aparencia" enctype="multipart/form-data" data-aparencia><h2>Cara da loja</h2><p>É assim que a página aparece para as famílias.</p>
 <div class="previa cor-${loja.cor}" data-previa aria-hidden="true"><div class="casa">${logo(loja)}<strong>${loja.nome}</strong></div><div class="faixa-previa"><b>Escolha a escola e a turma</b></div><span>Pedir orçamento</span></div>
-<fieldset class="cores"><legend>Cor</legend>${Object.entries(CORES).map(([id, nome]) => html`<label class="cor-${id}"><input type="radio" name="cor" value="${id}" ${loja.cor === id && 'checked'}>${nome}</label>`)}</fieldset>
+${escolherCor(loja.cor)}
 <div class="campo"><label for="logo">Logotipo (opcional)</label><p class="nota" id="logo-dica">JPG, PNG ou WebP. Fundo branco ou transparente fica melhor.</p><input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp" aria-describedby="logo-dica"></div>${loja.logo > 0 && html`<label class="chave"><input type="checkbox" name="sem_logo" value="1"> Tirar o logotipo atual</label>`}
 <div class="acoes"><button>Salvar a cara da loja</button>${externo(`/l/${loja.slug}`, 'Ver a página', 'botao claro')}</div></form>
 <form class="folha" method="post" action="/loja"><h2>Dados da loja</h2>${campo('nome', 'Nome da papelaria', { value: loja.nome, autocomplete: 'organization', max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: fone(loja.whatsapp), type: 'tel', autocomplete: 'tel-national', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: loja.endereco, opcional: true, max: 160 })}${campo('horario', 'Horário de funcionamento (opcional)', { value: loja.horario, opcional: true, max: 120, dica: 'Exemplo: segunda a sexta, 9h às 18h; sábado, 9h às 13h' })}<button>Salvar dados</button></form>
@@ -338,7 +353,7 @@ const simples = (p) => pagina({ ...p, corpo: html`<div class="coluna texto">${p.
 const SENHA = 'Pelo menos 10 caracteres. Pode ser uma frase curta.';
 export const criarConta = ({ config, erro, v = {} }) => simples({
   config, noindex: false, titulo: 'Criar conta | Tá na Lista',
-  corpo: html`<h1>Crie a conta da sua papelaria</h1><p>${ENVIOS_TESTE} orçamentos grátis, sem cartão.</p>${alerta(erro)}<form method="post" action="/criar-conta">
+  corpo: html`<h1>Crie a conta da sua papelaria</h1><p>${ENVIOS_TESTE} orçamentos grátis, sem cartão.</p>${alerta(erro)}<form method="post" action="/criar-conta">${Object.hasOwn(CORES, v.cor ?? '') && html`<input type="hidden" name="cor" value="${v.cor}">`}
 ${campo('nome', 'Nome da papelaria', { value: v.nome, autocomplete: 'organization', max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: v.whatsapp, type: 'tel', autocomplete: 'tel-national', max: 25, dica: 'As famílias falam com você por ele.' })}${campo('endereco', 'Endereço para retirada (opcional)', { value: v.endereco, opcional: true, max: 160 })}${campo('email', 'E-mail para entrar', { type: 'email', value: v.email, autocomplete: 'email' })}${campo('senha', 'Senha', { type: 'password', autocomplete: 'new-password', min: 10, max: 200, dica: SENHA })}
 <p class="nota">Ao criar a conta, você concorda com os <a href="/termos">termos</a> e a <a href="/privacidade">privacidade</a>.</p><button>Criar conta</button></form><p>Já tem conta? <a href="/entrar">Entrar</a></p>`,
 });

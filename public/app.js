@@ -235,8 +235,9 @@ if (avisos) {
 const aparencia = $('[data-aparencia]');
 if (aparencia) {
   const previa = $('[data-previa]', aparencia); const arquivo = $('#logo');
+  aparencia.addEventListener('input', (e) => { if (e.target.name === 'loja') $('strong', previa).textContent = e.target.value.trim() || 'Sua papelaria'; });
   aparencia.addEventListener('change', async (e) => {
-    if (e.target.name === 'cor') previa.className = `previa cor-${e.target.value}`;
+    if (e.target.name === 'cor') { previa.classList.remove(...[...previa.classList].filter((c) => c.startsWith('cor-'))); previa.classList.add(`cor-${e.target.value}`); }
     if (e.target.name === 'sem_logo') for (const i of $$('img', previa)) i.hidden = e.target.checked;
     if (e.target !== arquivo || !arquivo.files[0]) return;
     try {

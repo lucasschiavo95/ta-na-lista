@@ -110,7 +110,14 @@ test('com a política de segurança ligada, os scripts das páginas funcionam', 
   await p.goto(a.base); const totais = async () => (await p.locator('[data-total]').allTextContents()).map((v) => v.replace(/\s/g, ' '));
   assert.deepEqual(await totais(), ['R$ 65,10', 'R$ 135,70']); await p.click('text=1 × Lápis de cor'); assert.deepEqual(await totais(), ['R$ 45,20', 'R$ 85,80']);
   await p.click('text=1 × Tesoura'); assert.deepEqual(await totais(), ['R$ 50,10', 'R$ 98,70']);
-  await p.goto(`${a.base}/exemplo/`); assert.doesNotMatch(await p.innerText('body'), /foto/i, 'o exemplo não oferece o que não faz'); await p.click('text=Testar com esta lista'); await p.waitForSelector('text=Risque o que');
+  await p.goto(`${a.base}/exemplo/`); assert.doesNotMatch(await p.innerText('body'), /foto/i, 'o exemplo não oferece o que não faz'); await p.click('text=Usar uma lista pronta'); await p.waitForSelector('text=Risque o que');
+  // Quem escreve o nome na página inicial se vê no exemplo e leva o nome e a cor para a conta. Nome com código vira só texto.
+  await p.goto(a.base); await p.fill('#loja', 'Papelaria <b>Sol</b>'); assert.equal(await p.innerText('.celular strong'), 'Papelaria <b>Sol</b>'); await p.check('[value=verde]'); assert.match(await p.getAttribute('.celular', 'class'), /previa celular cor-verde$/);
+  await p.click('text=Abrir o exemplo da minha loja'); await p.waitForSelector('#familia.cor-verde'); assert.equal(await p.innerText('#familia .quem'), 'Papelaria <b>Sol</b>'); await p.click('#zerar'); assert.equal(await p.innerText('#familia .quem'), 'Papelaria <b>Sol</b>');
+  await p.click('[data-a=exemplo]'); await p.click('[data-a=pedir]'); assert.notEqual(await p.locator('#chegou button').evaluate((b) => getComputedStyle(b).backgroundColor), 'rgba(0, 0, 0, 0)'); await p.click('#chegou >> text=Abrir'); await p.waitForSelector('#loja >> text=Confira os preços e envie'); assert.equal(await p.locator('.chegou').count(), 0);
+  await p.click('text=Criar a minha loja'); assert.equal(await p.inputValue('#nome'), 'Papelaria <b>Sol</b>'); await p.fill('#nome', 'Papelaria Sol'); await p.fill('#whatsapp', '(11) 95555-0177'); await p.fill('#email', 'sol@loja.com'); await p.fill('#senha', 'uma senha boa'); await p.click('button:text("Criar conta")');
+  // Loja nova: primeiro cadastrar, divulgar só no fim.
+  await p.waitForSelector('text=Vamos montar a sua loja'); assert.equal(a.db.lojaPorSlug('papelaria-sol').cor, 'verde'); assert.equal(await p.innerText('.passos .botao'), 'Cadastrar lista'); await p.context().clearCookies();
   // Com muitas escolas aparece a busca, e a foto escolhida é mostrada antes de enviar.
   await p.goto(`${a.base}/l/papelaria-da-ana`); await p.fill('#busca', 'agape'); assert.equal(await p.locator('.divisoria:visible').count(), 1);
   await p.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await p.waitForFunction(() => document.querySelector('.visor img')?.naturalWidth > 0);

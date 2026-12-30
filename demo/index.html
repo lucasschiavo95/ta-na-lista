@@ -28,10 +28,11 @@ button:disabled{opacity:.55;cursor:not-allowed}.acoes>.cheio{flex:1 1 100%}.folh
 .divisoria .pedido{width:calc(100% - 32px);margin:0 16px;justify-content:space-between;text-align:left;background:none;border:0;border-top:1px solid var(--linha);border-radius:0;color:var(--ink);padding:12px 0;gap:12px}
 .abas{display:flex;gap:8px;padding-bottom:12px}.abas button{background:none;color:#fff;border-color:transparent}.abas [aria-current=page]{background:#fff;color:#17181c}
 .bolha{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:12px;padding:0 6px;background:#fff;color:#17181c;font-size:14px;margin-left:8px}
+.barra p{margin-left:auto}#conta{min-height:40px;padding:8px 14px;font-size:15px}@media(max-width:819px){.barra p{order:2;flex-basis:100%;margin:0}}#conta[hidden]{display:none}#familia .quem{font:700 20px/1.2 var(--titulo)}@media(max-width:899px){#chegou{display:none}}
 .fala{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.trocar button{position:relative}
 .foto{max-height:460px}.vazio{color:var(--suave);padding:6px 0}
 @media(max-width:819px){.barra{padding-block:8px 2px;gap:0 18px}main{display:block}.banda{min-height:calc(100dvh - 118px)}.banda:not(.vez){display:none}
-.troca{display:grid;grid-template-columns:1fr 1fr;position:sticky;top:0;z-index:2}.troca button{border-radius:0;border:0;color:#fff;background:var(--azul);opacity:1;font-weight:400;min-height:54px}.troca button+button{background:var(--noite)}.troca [aria-pressed=true]{font-weight:800;box-shadow:inset 0 -6px 0 var(--marca)}}
+.troca{display:grid;grid-template-columns:1fr 1fr;position:sticky;top:0;z-index:2}.troca button{border-radius:0;border:0;color:#fff;background:var(--cor);opacity:1;font-weight:400;min-height:54px}.troca button+button{background:var(--noite)}.troca [aria-pressed=true]{font-weight:800;box-shadow:inset 0 -6px 0 var(--marca)}}
 @media(max-width:480px){.banda .pauta{margin-inline:-16px;border-radius:0}}
 @media(max-width:350px){.abas button{padding-inline:12px}}
 </style>
@@ -40,12 +41,14 @@ button:disabled{opacity:.55;cursor:not-allowed}.acoes>.cheio{flex:1 1 100%}.folh
 <header class="barra">
 <h1 class="borracha"><span><b>Tá na</b></span><span><b>Lista</b></span></h1>
 <p>Dados de exemplo. <button type="button" class="fino" id="zerar">Recomeçar</button></p>
+<a class="botao" id="conta" href="/criar-conta" hidden>Criar a minha loja</a>
 </header>
 <nav class="troca" aria-label="Quem está usando"><button type="button" data-lado="familia">Família</button><button type="button" data-lado="loja">Papelaria<span class="bolha" id="novos" hidden></span></button></nav>
 <main>
 <section class="banda familia" id="familia" aria-label="Lado da família"><div></div></section>
 <section class="banda" id="loja" aria-label="Lado da papelaria"><div></div></section>
 </main>
+<aside class="avisos" aria-label="Avisos" aria-live="polite" id="chegou"></aside>
 <p class="fala" role="status" id="fala"></p>
 <script type="module" src="app.js"></script>
 </body>

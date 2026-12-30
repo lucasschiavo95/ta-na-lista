@@ -144,3 +144,14 @@ test('aviso no balcão: só o que pede ação, uma vez, e só da própria loja',
   const [c, ...resto] = (await ver(ana, meio)).novos; assert.equal(resto.length, 0); assert.equal(c.titulo, 'Carla confirmou o pedido'); assert.match(c.texto, /^2 itens para separar, R\$\s30,00$/);
   a.close();
 });
+
+test('primeiros passos: a loja nova só é mandada divulgar depois de ter lista e preço', async () => {
+  const a = await subir(); const ana = await a.loja(); const vez = async () => (await ana.texto('/painel')).match(/class="vez"[\s\S]*?class="botao" href="([^"]+)"/)[1];
+  assert.equal(await vez(), '/listas');
+  await ana.post('/listas', { escola: 'Colégio Modelo', turma: '4º ano', itens: '2 cadernos' }); assert.equal(await vez(), '/listas/precos');
+  const { itens: [{ codigo }] } = a.db.listas(ana.id)[0]; a.db.guardarPrecos(ana.id, [[codigo, { nome: 'Caderno', eco: 500, comp: 900 }]]); assert.equal(await vez(), '/loja');
+  a.db.mudarCor(ana.id, 'roxo'); assert.equal(await vez(), '/divulgar');
+  await a.pedir(ana.slug, '1 caderno'); assert.doesNotMatch(await ana.texto('/painel'), /class="passos"/);
+  assert.match(await a.visita.texto('/criar-conta?nome=%22%3E%3Cscript%3E&cor=%22x'), /value="&(#34|quot);&(#62|gt);&(#60|lt);script/); assert.doesNotMatch(await a.visita.texto('/criar-conta?cor=constructor'), /name="cor"/);
+  a.close();
+});
