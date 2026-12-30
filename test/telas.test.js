@@ -98,7 +98,7 @@ test('com a política de segurança ligada, os scripts das páginas funcionam', 
   for (const escola of ['Colégio Ágape', 'Escola B', 'Escola C', 'Escola D', 'Escola E', 'Escola F', 'Escola G']) { const f = new FormData(); f.set('escola', escola); f.set('turma', '1º ano'); f.set('itens', '1 caderno'); await ana.post('/listas/foto', f); }
   const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {});
   const p = await navegador.newPage(); const erros = []; p.on('console', (m) => m.type() === 'error' && erros.push(m.text())); p.on('pageerror', (e) => erros.push(e.message));
-  await p.goto(`${a.base}/exemplo/`); await p.click('text=Testar com esta lista'); await p.waitForSelector('text=Risque o que');
+  await p.goto(`${a.base}/exemplo/`); assert.doesNotMatch(await p.innerText('body'), /foto/i, 'o exemplo não oferece o que não faz'); await p.click('text=Testar com esta lista'); await p.waitForSelector('text=Risque o que');
   // Com muitas escolas aparece a busca, e a foto escolhida é mostrada antes de enviar.
   await p.goto(`${a.base}/l/papelaria-da-ana`); await p.fill('#busca', 'agape'); assert.equal(await p.locator('.divisoria:visible').count(), 1);
   await p.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await p.waitForFunction(() => document.querySelector('.visor img')?.naturalWidth > 0);

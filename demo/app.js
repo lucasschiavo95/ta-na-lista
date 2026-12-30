@@ -26,6 +26,7 @@ const ESCOLAS = [
 ];
 
 let S;
+const temFoto = Boolean(window.claude); // fora do Claude não há quem leia a foto, então o exemplo não oferece
 let foto = null; // só na memória desta aba
 let lendo = null;
 let erro = '';
@@ -70,7 +71,7 @@ const avisoErro = () => (erro ? `<p class="aviso" role="alert" style="color:var(
 
 const comeco = () => `<p class="quem">${LOJA}</p>${topo('Escolha a escola e a turma', 'A lista já está aqui, com os preços da loja.')}
 ${porEscola().map(([e, turmas]) => `<div class="divisoria"><details open><summary>${esc(e)}<small>${n(turmas.length, 'turma', 'turmas')}</small></summary><div class="turmas">${turmas.map((l) => `<button type="button" class="claro" data-a="escola" data-x="${l.x}" aria-label="${esc(l.turma)}, ${esc(e)}">${esc(l.turma)}</button>`).join('')}</div></details></div>`).join('')}
-<h3>Não achou a sua? Mande para a gente</h3><div class="folha">${avisoErro()}<div class="visor ativo" style="margin-top:0"><p>Toque para tirar a foto da lista ou escolher um arquivo</p><input type="file" id="foto" aria-label="Foto da lista" accept="image/jpeg,image/png,image/webp"></div><button type="button" class="claro cheio" data-a="digitar">Digitar a lista</button></div>
+<h3>Não achou a sua? Mande para a gente</h3><div class="folha">${avisoErro()}${temFoto ? `<div class="visor ativo" style="margin-top:0"><p>Toque para tirar a foto da lista ou escolher um arquivo</p><input type="file" id="foto" aria-label="Foto da lista" accept="image/jpeg,image/png,image/webp"></div>` : ''}<button type="button" class="claro cheio" data-a="digitar">${temFoto ? 'Digitar' : 'Digitar ou colar'} a lista</button></div>
 <h3>Sem lista em mãos? Use esta</h3>${folha(EXEMPLO.split('\n').map((l) => { const [, q, nome] = l.match(/^(\d+) (.*)/); return [`<span class="q">${q}</span>`, nome]; }), 'Material, 4º ano')}<button type="button" class="sobre cheio" data-a="exemplo">Testar com esta lista</button>`;
 
 const digitar = () => `${topo('Digite ou cole a lista')}<div class="folha"><label class="nome" for="texto" style="margin-top:0">Um item por linha</label><textarea id="texto" maxlength="6000">${esc(S.texto)}</textarea>${avisoErro()}<div class="acoes"><button type="button" data-a="ler-texto">Continuar</button><button type="button" class="fino" data-a="inicio">Voltar</button></div></div>`;
@@ -118,7 +119,7 @@ function pedidos() {
 }
 const listas = () => `${topo('Listas das escolas', 'Cadastre a lista uma vez. Depois, a família só escolhe a escola e a turma.')}
 <details class="folha" ${S.nova.escola || erroLoja ? 'open' : ''}><summary>Cadastrar uma lista</summary>${erroLoja ? `<p class="aviso" role="alert">${esc(erroLoja)}</p>` : ''}<div class="titulos">${[['escola', 'Escola'], ['turma', 'Turma']].map(([k, t]) => `<div><label class="nome" for="nova-${k}">${t}</label><input type="text" id="nova-${k}" data-nova="${k}" maxlength="80" autocomplete="off" value="${esc(S.nova[k])}"></div>`).join('')}</div>
-<label class="nome" for="nova-itens">Itens, um por linha</label><textarea id="nova-itens" data-nova="itens" maxlength="6000" style="min-height:120px">${esc(S.nova.itens)}</textarea><div class="acoes"><button type="button" class="cheio" data-a="cadastrar">Cadastrar lista</button></div><p class="nota" style="margin-top:10px">No serviço de verdade, também dá para cadastrar pela foto.</p></details>
+<label class="nome" for="nova-itens">Itens, um por linha</label><textarea id="nova-itens" data-nova="itens" maxlength="6000" style="min-height:120px">${esc(S.nova.itens)}</textarea><div class="acoes"><button type="button" class="cheio" data-a="cadastrar">Cadastrar lista</button></div></details>
 ${porEscola().map(([escola, turmas]) => `<div class="divisoria"><details open><summary>${esc(escola)}<small>${n(turmas.length, 'turma', 'turmas')}</small></summary>${turmas.map((l) => { const itens = precificar(lerTexto(l.lista), S.precos); const falta = itens.filter((i) => preco(i, 'eco') === null).length; return `<button type="button" class="pedido" data-a="ver-lista" data-x="${l.x}"><span>${esc(l.turma)}<small>${n(itens.length, 'item', 'itens')}, ${falta ? `${falta} sem preço` : 'pronta'}</small></span><strong>Testar<span class="fala"> como família</span></strong></button>`; }).join('')}</details></div>`).join('')}`;
 const voltar = '<button type="button" class="fino" style="color:#fff;margin-bottom:8px" data-a="fechar">Voltar aos pedidos</button>';
 const campos = (nome, v, attr) => ['eco', 'comp'].map((o) => `<input type="text" inputmode="decimal" autocomplete="off" maxlength="10" data-${attr} data-o="${o}" aria-label="${o === 'eco' ? 'Econômico' : 'Completo'}, ${esc(nome)}" value="${semSimbolo(v[o])}">`).join('');
@@ -150,7 +151,7 @@ function desenhar({ foco } = {}) {
 const dizer = (t) => { $('#fala').textContent = t; };
 const irPara = (lado) => { S.lado = lado; };
 function novoPedido(itens, familiaNome = '') {
-  if (!itens.length) { erro = 'Não encontramos itens de material nessa lista. Tente outra foto ou digite os itens.'; return desenhar(); }
+  if (!itens.length) { erro = 'Não encontramos itens de material nessa lista. Escreva um item por linha, com a quantidade na frente.'; return desenhar(); }
   erro = '';
   S.pedidos.push({ id: S.seq, familia: familiaNome, etapa: 'revisando', itens, escolha: {} });
   S.meu = S.seq++; S.digitando = false; S.texto = '';
