@@ -11,6 +11,9 @@ export const VALIDADE_DIAS = 5;
 export const GUARDAR_DIAS = 90;
 export const RASCUNHO_DIAS = 2;
 const SESSAO_DIAS = 30;
+/** pedidos.balcao soma 1 se a loja fez o pedido com o cliente na frente, e 2 se foi ela que confirmou por ele. */
+export const feitoNaLoja = (p) => (p.balcao & 1) > 0;
+export const fechadoNaLoja = (p) => (p.balcao & 2) > 0;
 /** Etapas que a papelaria enxerga. Antes disso o pedido é um rascunho da família. */
 export const DA_LOJA = ['orcar', 'enviado', 'separar', 'pronto', 'entregue'];
 const marcas = (lista) => lista.map(() => '?').join(',');
@@ -55,7 +58,7 @@ export function openDb(path) {
       etapa text not null, familia text not null default '', whatsapp text not null default '',
       itens text not null default '[]', erro text, tentativas integer not null default 0,
       criado_em integer not null, pedido_em integer, enviado_em integer, confirmado_em integer,
-      origem text not null default ''
+      origem text not null default '', balcao integer not null default 0
     );
     create table if not exists arquivos (
       pedido_id text not null references pedidos(id) on delete cascade, n integer not null,
@@ -78,7 +81,7 @@ export function openDb(path) {
     create index if not exists pagamentos_loja on pagamentos(loja_id);
   `);
   // Bancos criados antes das listas de escolas.
-  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0']]) {
+  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0'], ['pedidos', 'balcao', 'integer not null default 0']]) {
     if (!db.prepare(`select 1 from pragma_table_info(?) where name=?`).get(tabela, coluna)) db.exec(`alter table ${tabela} add column ${coluna} ${tipo}`);
   }
   const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -89,8 +92,8 @@ export function openDb(path) {
     try { const v = fn(); db.exec('commit'); return v; } catch (err) { db.exec('rollback'); throw err; }
   };
   const abrir = (linha) => linha && { ...linha, itens: JSON.parse(linha.itens) };
-  const gravar = (p) => run('update pedidos set etapa=?, familia=?, whatsapp=?, itens=?, erro=?, tentativas=?, pedido_em=?, enviado_em=?, confirmado_em=? where id=?',
-    p.etapa, p.familia, p.whatsapp, JSON.stringify(p.itens), p.erro, p.tentativas, p.pedido_em, p.enviado_em, p.confirmado_em, p.id);
+  const gravar = (p) => run('update pedidos set etapa=?, familia=?, whatsapp=?, itens=?, erro=?, tentativas=?, pedido_em=?, enviado_em=?, confirmado_em=?, balcao=? where id=?',
+    p.etapa, p.familia, p.whatsapp, JSON.stringify(p.itens), p.erro, p.tentativas, p.pedido_em, p.enviado_em, p.confirmado_em, p.balcao, p.id);
   /** Quem só muda o preço não diz nada sobre o estoque: sem `falta`, vale o que já estava marcado. */
   const guardarPreco = (lojaId, codigo, { nome, eco, comp, falta }) => run('insert into precos (loja_id,codigo,nome,eco,comp,falta) values (?,?,?,?,?,?) on conflict(loja_id,codigo) do update set nome=excluded.nome, eco=excluded.eco, comp=excluded.comp, falta=coalesce(?,falta)', lojaId, codigo, nome, eco, comp, falta ? 1 : 0, falta === undefined ? null : Number(falta));
 
@@ -209,9 +212,9 @@ export function openDb(path) {
     devolverLeitura: (lojaId) => run('update lojas set leituras=max(0,leituras-1) where id=?', lojaId),
     somarUso: (lojaId, { entrada, saida }) => run('update lojas set tokens_entrada=tokens_entrada+?, tokens_saida=tokens_saida+? where id=?', entrada, saida, lojaId),
 
-    criarPedido: (lojaId, { itens = [], arquivos = [], origem = '' }) => transaction(() => {
+    criarPedido: (lojaId, { itens = [], arquivos = [], origem = '', balcao = 0 }) => transaction(() => {
       const id = novoId();
-      run('insert into pedidos (id,loja_id,etapa,itens,tentativas,criado_em,origem) values (?,?,?,?,?,?,?)', id, lojaId, arquivos.length ? 'lendo' : 'revisando', JSON.stringify(itens), arquivos.length ? 1 : 0, Date.now(), origem);
+      run('insert into pedidos (id,loja_id,etapa,itens,tentativas,criado_em,origem,balcao) values (?,?,?,?,?,?,?,?)', id, lojaId, arquivos.length ? 'lendo' : 'revisando', JSON.stringify(itens), arquivos.length ? 1 : 0, Date.now(), origem, balcao);
       arquivos.forEach(({ tipo, bytes }, n) => run('insert into arquivos values (?,?,?,?)', id, n, tipo, bytes));
       return id;
     }),

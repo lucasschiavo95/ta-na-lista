@@ -164,3 +164,26 @@ test('administração no celular: criar, trazer listas, montar, voltar e entrega
   }));
   assert.deepEqual(erros, []); await navegador.close(); a.close();
 });
+
+test('balcão no celular: riscar, ver as opções, fechar, e o próximo cliente começa em branco', async () => {
+  const a = await subir({ leitor: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Colégio A | 4º ano\n2 cadernos universitários\n1 tesoura\n1 mochila' }); const [l] = a.db.listas(ana.id);
+  await ana.post('/precos', Object.fromEntries(l.itens.flatMap((i) => [[`eco:${i.codigo}`, '1.234,50'], [`comp:${i.codigo}`, '2.345,60']])));
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {}); const erros = []; const [name, value] = ana.cookie.split('=');
+  const novo = async (o) => { const c = await navegador.newContext({ viewport: { width: 390, height: 844 }, ...o }); await c.addCookies([{ name, value, url: a.base }]); const p = await c.newPage(); p.on('pageerror', (e) => erros.push(e.message)); p.on('dialog', (d) => d.accept()); return p; };
+  const p = await novo({ hasTouch: true, isMobile: true }); await p.goto(`${a.base}/painel`); await p.tap('text=Atender no balcão'); await p.tap('button[name=lista]'); await p.waitForURL(/balcao\/./);
+  await p.waitForSelector('text=Ver o orçamento de 3 itens'); await p.locator('.item label').nth(1).tap(); await p.locator('[aria-label^="Aumentar"]').first().tap(); await p.fill('#familia', 'Dona Lúcia'); await p.fill('#whatsapp', '11 95555-0101'); await p.tap('text=Ver o orçamento de 2 itens');
+  await p.waitForSelector('h1:has-text("Orçamento de Dona Lúcia")'); const id = p.url().split('/').at(-1); await p.tap('[data-todos=comp]'); await p.waitForSelector('[data-total] strong:has-text("9.382,40")');
+  const papel = await novo(); await papel.goto(`${a.base}/painel/p/${id}/papel`); assert.equal(await papel.locator('[data-imprimir]').isVisible(), true); await papel.emulateMedia({ media: 'print' }); assert.equal(await papel.locator('[data-imprimir]').isVisible(), false); assert.equal(await papel.locator('.confirme img').isVisible(), true);
+  await p.tap('text=Fechar pedido'); await p.waitForSelector('text=Já entreguei'); assert.deepEqual(a.db.pedido(id).itens.filter((i) => !i.tenho).map((i) => [i.qtd, i.opcao]), [[3, 'comp'], [1, 'comp']]);
+  await p.goto(`${a.base}/balcao`); await p.tap('button[name=lista]'); await p.waitForURL(/balcao\/./); await p.waitForSelector('text=Ver o orçamento de 3 itens'); assert.deepEqual([await p.inputValue('#familia'), await p.inputValue('#whatsapp')], ['', ''], 'os dados de um cliente não passam para o outro');
+  const rascunho = p.url().replace(a.base, ''); const outro = (await ana.post('/balcao/lista', { lista: l.id })).headers.get('location'); await ana.post(outro, { familia: 'Rui' }); const aberto = `/painel/p/${outro.split('/').at(-1)}`;
+  await Promise.all([[320, 'dark'], [390, 'light'], [1280, 'light']].map(async ([width, colorScheme]) => {
+    const t = await novo({ viewport: { width, height: 844 }, colorScheme, bypassCSP: true });
+    for (const u of ['/balcao', rascunho, aberto, `${aberto}/papel`, `${aberto}/fechar`, `/painel/p/${id}`]) {
+      await t.goto(a.base + u); await t.addScriptTag({ content: axe.source });
+      assert.deepEqual((await t.evaluate(() => axe.run())).violations.map((v) => `${u} ${width}: ${v.id} ${v.nodes[0].html.slice(0, 120)}`), []); // eslint-disable-line no-undef
+      assert.ok(await t.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${u} passa da largura em ${width}`);
+    }
+  }));
+  assert.deepEqual(erros, []); await navegador.close(); a.close();
+});

@@ -83,8 +83,10 @@ if (rascunho) {
   rascunho.addEventListener('input', () => { try { sessionStorage.setItem(chave, JSON.stringify(Object.fromEntries(campos.map((c) => [c.name, c.type === 'checkbox' ? c.checked : c.value])))); } catch { /* idem */ } });
   // Quem já preencheu o nome nesta aba não preenche de novo na lista do outro filho.
   const quem = ['familia', 'whatsapp'].map((n) => rascunho.elements[n]);
-  try { const antes = JSON.parse(sessionStorage.getItem('quem')); for (const c of quem) { c.value ||= antes?.[c.name] ?? ''; if (c.type === 'tel') c.dispatchEvent(new Event('input')); } } catch { /* idem */ }
-  rascunho.addEventListener('submit', () => { try { sessionStorage.setItem('quem', JSON.stringify(Object.fromEntries(quem.map((c) => [c.name, c.value])))); } catch { /* idem */ } });
+  // No balcão, cada pedido é de um cliente diferente: nada disso vale.
+  const lembrar = !rascunho.hasAttribute('data-no-balcao');
+  if (lembrar) try { const antes = JSON.parse(sessionStorage.getItem('quem')); for (const c of quem) { c.value ||= antes?.[c.name] ?? ''; if (c.type === 'tel') c.dispatchEvent(new Event('input')); } } catch { /* idem */ }
+  if (lembrar) rascunho.addEventListener('submit', () => { try { sessionStorage.setItem('quem', JSON.stringify(Object.fromEntries(quem.map((c) => [c.name, c.value])))); } catch { /* idem */ } });
   // Menos e mais ao lado da quantidade: no celular, é um toque em vez de abrir o teclado.
   for (const c of $$('input.qtd', rascunho)) {
     const passo = Object.assign(document.createElement('span'), { className: 'passo' }); c.replaceWith(passo); passo.append(c);
@@ -93,7 +95,8 @@ if (rascunho) {
     const menos = botao('−', 'Diminuir', -1); passo.prepend(menos); passo.append(botao('+', 'Aumentar', 1)); c.addEventListener('input', acertar); acertar();
   }
   // O botão diz quantos itens vão no pedido, e o número muda a cada item riscado.
-  const contar = () => { const q = $$('.item [type=checkbox]:not(:checked)', rascunho).length; $('[data-contar]', rascunho).textContent = q ? `Pedir orçamento de ${q} ${q === 1 ? 'item' : 'itens'}` : 'Pedir orçamento'; };
+  const botao = $('[data-contar]', rascunho); const semNumero = botao.textContent;
+  const contar = () => { const q = $$('.item [type=checkbox]:not(:checked)', rascunho).length; botao.textContent = q ? `${botao.dataset.contar} ${q} ${q === 1 ? 'item' : 'itens'}` : semNumero; };
   contar(); rascunho.addEventListener('change', contar);
   rascunho.addEventListener('submit', () => { try { sessionStorage.removeItem(chave); } catch { /* idem */ } });
 }

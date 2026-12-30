@@ -59,6 +59,12 @@ Toda lista cadastrada durante uma montagem fica em **Listas guardadas**, com a �
 
 A papelaria decide se liga a **resposta na hora**. Ela só vale para listas de escola com todos os preços e sem itens escritos pela família. As outras sempre passam por conferência.
 
+## Atender no balcão
+
+Em **Pedidos**, "Atender no balcão" faz o orçamento de quem chegou com a lista no papel. A equipe escolhe a turma ou digita os itens, risca o que o cliente já tem e vê as duas opções na hora, se todos os itens tiverem preço. Dali, fecha o pedido ou imprime o orçamento, com um QR Code para o cliente confirmar de casa. Nome e WhatsApp são opcionais. Cada orçamento desses também conta no teste grátis.
+
+Um orçamento mandado pela página também pode ser fechado pela loja, em "Confirmar pelo cliente".
+
 ## Dia a dia
 
 - `/admin` mostra o que está em montagem, as lojas entregues, o total recebido e, em cada loja, os pedidos e o gasto de leitura.
