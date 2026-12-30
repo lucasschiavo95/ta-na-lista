@@ -187,3 +187,24 @@ test('balcão no celular: riscar, ver as opções, fechar, e o próximo cliente 
   }));
   assert.deepEqual(erros, []); await navegador.close(); a.close();
 });
+
+test('exemplo público: o balcão funciona junto com o lado da família, sem misturar os dois', async () => {
+  const a = await subir({ leitor: null }); const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {}); const erros = [];
+  await Promise.all([[320, 'dark'], [390, 'light'], [1280, 'light']].map(async ([width, colorScheme]) => {
+    const p = await (await navegador.newContext({ viewport: { width, height: 844 }, colorScheme, bypassCSP: true })).newPage(); p.on('pageerror', (e) => erros.push(e.message)); const L = p.locator('#loja');
+    const conferir = async (onde) => { await p.evaluate(axe.source); assert.deepEqual((await p.evaluate(() => axe.run())).violations.map((v) => `${onde} ${width}: ${v.id} ${v.nodes[0].html.slice(0, 120)}`), []); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${onde} ${width}`); }; // eslint-disable-line no-undef
+    await p.goto(`${a.base}/exemplo/?loja=Papelaria%20Sol&cor=verde`); await p.click('#familia [data-a=escola][data-x="0"]'); if (width < 820) await p.click('[data-lado=loja]');
+    await L.getByText('Atender no balcão').click(); await conferir('turma'); await L.locator('[data-a=balcao-turma][data-x="1"]').click(); await L.getByText('O que o cliente já tem?').waitFor();
+    await L.locator('[data-tenho="0"]').check(); await L.locator('[data-a=mais][data-x="1"]').click(); await L.locator('[data-nome]').fill('Dona Lúcia'); await conferir('riscar');
+    assert.equal(await p.locator('#familia [data-tenho]:checked').count(), 0, 'riscar no balcão não risca a lista da família');
+    await L.getByText(/Ver o orçamento de 5 itens/).click(); await L.getByText('Orçamento de Dona Lúcia').waitFor(); const total = () => L.locator('.lado strong').innerText(); const antes = await total(); await L.locator('[data-o=comp].opcao').click(); assert.notEqual(await total(), antes); await conferir('opcoes');
+    await L.getByText('Fechar pedido').click(); await L.getByText('Separe o material').waitFor(); assert.equal(await p.locator('#chegou .chegou').count(), 0, 'a loja não é avisada do que ela mesma fez');
+    await L.getByText('Voltar aos pedidos').click(); assert.equal(await L.locator('.fichas .separar:has-text("Dona Lúcia")').count(), 1);
+    // Lista digitada, com um item sem preço; e um atendimento largado no meio não vira pedido.
+    await L.getByText('Atender no balcão').click(); await L.getByText('Continuar').click(); await L.getByText('Não encontramos material').waitFor(); await L.locator('#textob').fill('1 tesoura\n1 globo terrestre'); await L.getByText('Continuar').click();
+    await L.getByText(/Ver o orçamento de/).click(); await L.getByText('1 item sem preço').waitFor(); await L.locator('.sem input').first().fill('80'); await L.getByText('Ver o orçamento').click(); await L.getByText('Orçamento de Cliente do balcão').waitFor(); await L.getByText('Voltar aos pedidos').click();
+    const quantos = await L.locator('.fichas li').count(); await L.getByText('Atender no balcão').click(); await L.locator('[data-a=balcao-turma]').first().click(); await L.getByText('Voltar aos pedidos').click(); assert.equal(await L.locator('.fichas li').count(), quantos);
+    if (width < 820) await p.click('[data-lado=familia]'); await p.locator('#familia [data-a=pedir]').click(); await p.getByText('Seu orçamento ficou pronto').waitFor();
+  }));
+  assert.deepEqual(erros, []); await navegador.close(); a.close();
+});
