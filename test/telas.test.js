@@ -125,8 +125,11 @@ test('tropeços de quem usa no celular', async () => {
   // Incluir e recarregar não repete o item.
   await p.fill('#extra', '1 flauta doce'); await p.click('text=Incluir'); await p.waitForSelector('text=11 itens encontrados'); await p.reload(); assert.equal(await p.locator('.item').count(), 11);
   assert.ok(await p.isChecked('#tenho3')); assert.equal(await p.inputValue('#familia'), 'Carla');
+  assert.equal(await p.innerText('[data-contar]'), 'Pedir orçamento de 10 itens'); await p.check('#tenho4'); assert.equal(await p.innerText('[data-contar]'), 'Pedir orçamento de 9 itens'); await p.uncheck('#tenho4');
   // Telefone sem DDD: o aviso aparece no campo, com ou sem o navegador conferir.
   await p.fill('#whatsapp', '99999-1234'); await p.click('text=Pedir orçamento'); assert.match(await p.locator('#whatsapp').evaluate((c) => c.validationMessage), /DDD/);
+  assert.match(await p.innerText('#whatsapp + .erro-campo'), /DDD/); assert.equal(await p.getAttribute('#whatsapp', 'aria-invalid'), 'true');
+  await p.fill('#whatsapp', '(11) 99999-1234'); assert.equal(await p.locator('.erro-campo').count(), 0, 'corrigiu, o aviso some'); await p.fill('#whatsapp', '99999-1234');
   await p.locator('#whatsapp').evaluate((c) => c.setCustomValidity('')); await p.click('text=Pedir orçamento'); await p.waitForSelector('[role=alert]'); assert.ok(await naTela('[role=alert]')); assert.ok(await naTela('#whatsapp'));
   assert.equal(await p.evaluate(() => document.activeElement.id), 'whatsapp'); await p.reload(); assert.equal(await p.locator('[role=alert]').count(), 0, 'recarregar não repete o envio');
   await p.fill('#familia', 'Carla'); await p.fill('#whatsapp', '(11) 99999-1234'); await p.click('text=Pedir orçamento'); await p.waitForSelector('text=Recebemos, Carla');
@@ -134,6 +137,15 @@ test('tropeços de quem usa no celular', async () => {
   const id = p.url().split('/').at(-1); const [nome, valor] = ana.cookie.split('='); await p.context().addCookies([{ name: nome, value: valor, url: a.base }]);
   await p.goto(`${a.base}/painel/p/${id}`); assert.ok(await p.evaluate(() => { const t = [...document.querySelectorAll('.barra nav a')].map((e) => e.offsetTop); return t.every((y) => y === t[0]); }), 'o menu cabe em uma linha');
   await p.click('text=Enviar orçamento'); await p.waitForSelector('[role=alert]:has-text("Falta o preço")'); assert.ok(await naTela('[role=alert]'));
+  // Nenhum texto menor que 13 px, e nenhum alvo de toque com menos de 24 px.
+  for (const pagina of ['/', '/criar-conta', '/painel', `/painel/p/${id}`, '/listas', '/precos', '/divulgar', '/plano', '/loja', `/l/${ana.slug}`]) {
+    await p.goto(a.base + pagina);
+    assert.deepEqual(await p.evaluate(() => { const ruins = []; const visivel = (e) => e.checkVisibility() && !e.closest('[aria-hidden=true], .so-leitor, .miniatura');
+      for (const e of document.querySelectorAll('body *')) if (visivel(e) && [...e.childNodes].some((c) => c.nodeType === 3 && c.data.trim()) && parseFloat(getComputedStyle(e).fontSize) < 13) ruins.push(`letra: ${e.textContent.slice(0, 30)}`);
+      for (const e of document.querySelectorAll('a.botao, button, input:not([type=hidden]), summary, nav a')) { const r = e.getBoundingClientRect(); if (visivel(e) && r.width > 1 && (r.width < 24 || r.height < 24)) ruins.push(`alvo: ${e.outerHTML.slice(0, 60)}`); }
+      return ruins; }), [], pagina);
+  }
+  await p.goto(`${a.base}/painel/p/${id}`);
   // A papelaria reabriu o orçamento enquanto a família confirmava.
   a.db.mudar(id, ['orcar'], (q) => { q.itens.forEach((i) => { i.eco = 100; }); }); a.db.enviar(id, true); await p.goto(`${a.base}/p/${id}`); a.db.mudar(id, ['enviado'], (q) => { q.etapa = 'orcar'; });
   await p.click('text=Confirmar pedido'); await p.waitForSelector('text=O pedido ainda não foi confirmado');

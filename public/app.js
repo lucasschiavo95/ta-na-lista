@@ -48,8 +48,33 @@ if (amostra) {
 }
 // Telefone sem DDD: avisa no próprio campo, antes de enviar e perder a senha digitada.
 for (const c of $$('input[type=tel]')) {
-  const conferir = () => { const d = c.value.replace(/\D/g, '').replace(/^(55|0)(?=\d{10,11}$)/, ''); c.setCustomValidity(!c.value.trim() || /^[1-9]\d{9,10}$/.test(d) ? '' : 'Use o DDD e o número. Exemplo: (11) 95555-0100.'); };
+  const conferir = () => { const d = c.value.replace(/\D/g, '').replace(/^(55|0)(?=\d{10,11}$)/, ''); c.setCustomValidity(!c.value.trim() || /^[1-9]\d{9,10}$/.test(d) ? '' : 'Use o DDD e o número. Exemplo: (11)\u00a095555-0100.'); };
   c.addEventListener('input', conferir); conferir();
+}
+// O aviso aparece ao lado do campo, em português, quando a pessoa sai dele ou tenta enviar. Some assim que ela corrige.
+const motivo = (c) => {
+  const v = c.validity;
+  if (v.valueMissing) return c.type === 'file' ? 'Escolha um arquivo.' : 'Preencha este campo.';
+  if (v.tooShort) return `Use pelo menos ${c.minLength} caracteres. Faltam ${c.minLength - c.value.length}.`;
+  if (v.typeMismatch) return 'Confira o e-mail. Exemplo: nome@loja.com.br.';
+  if (v.rangeUnderflow || v.rangeOverflow || v.badInput || v.stepMismatch) return `Use um número de ${c.min} a ${c.max}.`;
+  return c.validationMessage;
+};
+const avisar = (c) => {
+  const id = `${c.id || c.name}-erro`; let e = document.getElementById(id); const dicas = (c.getAttribute('aria-describedby') ?? '').split(' ').filter((d) => d && d !== id);
+  if (c.validity.valid) { e?.remove(); c.removeAttribute('aria-invalid'); if (dicas.length) c.setAttribute('aria-describedby', dicas.join(' ')); else c.removeAttribute('aria-describedby'); return; }
+  if (!e) { e = document.createElement('p'); e.id = id; e.className = 'erro-campo'; (c.closest('.visor') ?? (c.closest('.item') ? c.closest('.item').lastElementChild : c)).after(e); }
+  e.textContent = motivo(c); c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', [...dicas, id].join(' '));
+};
+let primeiro = null;
+for (const c of $$('form[method=post] :is(input, textarea):not([type=hidden], [type=checkbox], [type=radio])')) {
+  c.addEventListener('invalid', (e) => {
+    e.preventDefault(); avisar(c); if (primeiro) return;
+    primeiro = c; c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'center' }); setTimeout(() => { primeiro = null; });
+  });
+  c.addEventListener('input', () => { if (c.hasAttribute('aria-invalid')) avisar(c); });
+  // Espera o toque terminar: se o aviso entrasse antes, o botão sairia de baixo do dedo.
+  c.addEventListener('blur', () => setTimeout(() => { if (c.value && !c.validity.valid) avisar(c); }, 250));
 }
 /* Família: ir ao WhatsApp e voltar pode recarregar a página. O que ela riscou fica guardado nesta aba. */
 const rascunho = $('[data-rascunho]');
@@ -60,6 +85,9 @@ if (rascunho) {
     for (const c of antes ? campos : []) if (c.name in antes) { if (c.type === 'checkbox') c.checked = antes[c.name]; else c.value = antes[c.name]; }
   } catch { /* sem armazenamento, a página funciona igual */ }
   rascunho.addEventListener('input', () => { try { sessionStorage.setItem(chave, JSON.stringify(Object.fromEntries(campos.map((c) => [c.name, c.type === 'checkbox' ? c.checked : c.value])))); } catch { /* idem */ } });
+  // O botão diz quantos itens vão no pedido, e o número muda a cada item riscado.
+  const contar = () => { const q = $$('.item [type=checkbox]:not(:checked)', rascunho).length; $('[data-contar]', rascunho).textContent = q ? `Pedir orçamento de ${q} ${q === 1 ? 'item' : 'itens'}` : 'Pedir orçamento'; };
+  contar(); rascunho.addEventListener('change', contar);
   rascunho.addEventListener('submit', () => { try { sessionStorage.removeItem(chave); } catch { /* idem */ } });
 }
 

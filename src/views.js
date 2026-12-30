@@ -15,7 +15,7 @@ export const vencido = (p, agora = Date.now()) => p.etapa === 'enviado' && p.env
 const naLista = (i) => !linhaRepetida(i) && html`<small>Na lista: ${i.linha}</small>`;
 
 const marca = html`<span class="borracha"><span><b>Tá na</b></span><span><b>Lista</b></span></span>`;
-function pagina({ config, loja, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa }) {
+function pagina({ config, loja, lado = 'neutro', titulo, descricao, noindex = true, atualizar, corpo, menu, previa, classe = '' }) {
   return html`<!doctype html>
 <html lang="pt-BR">
 <head>
@@ -26,11 +26,12 @@ ${descricao && html`<meta name="description" content="${descricao}">`}${noindex 
 ${previa && config.publicUrl && html`<meta property="og:type" content="website"><meta property="og:site_name" content="Tá na Lista"><meta property="og:title" content="${previa}"><meta property="og:description" content="${descricao}"><meta property="og:image" content="${config.publicUrl}/cartao.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">`}
 ${atualizar && html`<noscript><meta http-equiv="refresh" content="8"></noscript>`}
 <link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/atkinson.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/fontes.css">
 <link rel="stylesheet" href="/estilo.css">
 <script type="module" src="/app.js"></script>
 </head>
-<body class="${lado}">
+<body class="${lado} ${classe}">
 <a class="pular" href="#conteudo">Pular para o conteúdo</a>
 <header class="barra">${lado === 'familia' ? marca : html`<a class="inicio" href="${loja ? '/painel' : '/'}">${marca}</a>`}
 ${lado !== 'familia' && html`<nav aria-label="Principal">${loja
@@ -68,7 +69,7 @@ export const inicio = ({ config }) => pagina({
 <div class="acoes"><a class="botao sobre" href="/criar-conta">Testar com ${ENVIOS_TESTE} orçamentos grátis</a><a class="botao sobre vazado" href="/exemplo/">Ver o exemplo completo</a></div></div></div>
 <div class="meia azul"><div class="cena" data-amostra><h2>Risque o que já tem em casa</h2><div class="folha pauta"><p class="letra">Material, 4º ano</p><ul>${AMOSTRA.map(([q, nome, eco, comp, tem], x) => html`<li class="item"><input type="checkbox" id="a${x}" data-eco="${eco}" data-comp="${comp}" autocomplete="off" ${tem && 'checked'}><label for="a${x}">${q} × ${nome}</label><b>${reais(eco).replace(/^\D+/, '')}</b></li>`)}</ul></div>
 <div class="duas" aria-live="polite"><p class="opcao sim">Econômico<strong data-total="eco">${somaDaAmostra(2)}</strong></p><p class="opcao">Completo<strong data-total="comp">${somaDaAmostra(3)}</strong></p></div><p class="exemplo">Preços de exemplo.</p></div></div></section>
-<section class="faixa balcao"><div class="lousa"><h2>Para cada lista que chega</h2><ul>${['Ler a lista no WhatsApp', 'Procurar o preço de cada item', 'Somar e responder', 'Fazer tudo de novo para o colega de turma'].map((t) => html`<li><s>${t}</s></li>`)}<li><strong>Separar o material</strong></li></ul></div>
+<section class="faixa janeiro"><div class="lousa"><h2>Para cada lista que chega</h2><ul>${['Ler a lista no WhatsApp', 'Procurar o preço de cada item', 'Somar e responder', 'Fazer tudo de novo para o colega de turma'].map((t) => html`<li><s>${t}</s></li>`)}<li><strong>Separar o material</strong></li></ul></div>
 <div class="partes"><h2>Sobra só a última linha</h2>
 <h3>Nós cadastramos</h3><p>Você passa as listas das escolas e a sua tabela de preços. Recebe a loja pronta, com link e cartaz para o balcão.</p>
 <h3>A família se atende</h3><p>Com a resposta na hora ligada, o orçamento aparece assim que ela pede, até de noite. Se a turma não estiver lá, ela ${config.fotos ? 'manda a foto da lista' : 'cola ou digita a lista'}.</p>
@@ -111,9 +112,9 @@ function conferir({ p, erro, valores }) {
 ${i.coletivo && html`<p class="alerta">Parece item de uso coletivo. Pela lei, escola particular não pode exigir da família. Vale perguntar à escola antes de comprar.</p>`}</li>`)}</ul></div>
 <div class="folha"><div class="campo"><label for="extra">Faltou algum item?</label><p class="nota" id="extra-dica">Um por linha.</p><textarea id="extra" name="extra" rows="2" maxlength="2000" aria-describedby="extra-dica"></textarea><button class="claro" name="acao" value="incluir" formnovalidate>Incluir</button></div>
 ${alerta(erro)}${campo('familia', 'Seu nome', { value: v.familia, autocomplete: 'name', max: 60, foco: erro?.includes('nome') })}${campo('whatsapp', 'Seu WhatsApp, com DDD', { foco: erro?.includes('WhatsApp'), value: p.whatsapp && !valores ? fone(p.whatsapp) : v.whatsapp, type: 'tel', autocomplete: 'tel-national', max: 25, dica: 'A papelaria avisa por ele quando o orçamento ficar pronto.' })}
-<button class="cheio">Pedir orçamento</button></div></form>${apagarPedido(p)}`;
+<button class="cheio" data-contar>Pedir orçamento</button></div></form>${apagarPedido(p)}`;
 }
-const apagarPedido = (p) => html`<form method="post" action="/p/${p.id}/apagar" data-confirmar="Apagar esta lista? A foto e os seus dados saem do Tá na Lista."><button class="fino">Apagar esta lista</button></form>`;
+const apagarPedido = (p) => html`<form method="post" action="/p/${p.id}/apagar" data-confirmar="Apagar esta lista? A foto e os seus dados saem do Tá na Lista."><button class="fino perigo">Apagar esta lista</button></form>`;
 
 function escolher({ p, loja, erro }) {
   const itens = orcaveis(p); const falta = p.itens.filter((i) => i.falta && !i.tenho);
@@ -122,11 +123,15 @@ function escolher({ p, loja, erro }) {
 <form method="post" action="/p/${p.id}/confirmar" data-orcamento>${alerta(erro)}<input type="hidden" name="versao" value="${p.enviado_em}">
 <div class="duas">${[['eco', 'Econômico'], ['comp', 'Completo']].map(([o, t]) => html`<button type="button" class="opcao" data-todos="${o}" aria-pressed="false">${t}<strong>${reais(total(p, o))}</strong></button>`)}</div><div class="folha pauta">
 ${falta.length > 0 && html`<p class="aviso">A papelaria não tem: ${falta.map((i) => i.nome).join(', ')}.</p>`}
-<div class="trocar cab" aria-hidden="true"><span>Já com a quantidade</span><span>Econômico</span><span>Completo</span></div>
+<div class="trocar cab" aria-hidden="true"><span>Total de cada item</span><span>Econômico</span><span>Completo</span></div>
 <ul>${itens.map((i) => { const x = p.itens.indexOf(i); const [e, c] = [preco(i, 'eco'), preco(i, 'comp')]; return html`<li class="trocar" data-qtd="${i.qtd}">${qtd(i.qtd)}<p>${i.nome}</p>${e === c ? html`<strong>${reais(e * i.qtd)}</strong><input type="hidden" data-unico="${e}">` : html`<fieldset class="par"><legend class="so-leitor">${i.nome}</legend>${[['eco', 'Econômico', e], ['comp', 'Completo', c]].map(([o, t, v]) => html`<label><input type="radio" name="opcao${x}" value="${o}" data-preco="${v}" ${daOpcao(i) === o && 'checked'}><span class="so-leitor">${t}, </span>${semSimbolo(v * i.qtd)}</label>`)}</fieldset>`}</li>`; })}</ul>
 <p class="nota">Ao confirmar, a papelaria separa o material. O pagamento é na loja, na retirada.</p>
 <div class="fixo lado"><p data-total hidden aria-live="polite"><span>Total</span><strong></strong></p><button>Confirmar pedido</button></div></div></form>${apagarPedido(p)}`;
 }
+
+const ETAPAS = ['Lista', 'Orçamento', 'Separação', 'Retirada'];
+const etapas = (etapa) => { const vez = { orcar: 1, enviado: 1, separar: 2, pronto: 3, entregue: 4 }[etapa] ?? 0;
+  return html`<ol class="etapas" aria-label="Etapas do pedido">${ETAPAS.map((t, x) => html`<li ${x < vez && html`class="foi"`} ${x === vez && html`aria-current="step"`}>${t}${x < vez && html`<span class="so-leitor">, feito</span>`}</li>`)}</ol>`; };
 
 export function pedidoDaFamilia({ config, p, loja, link, erro, valores }) {
   const base = { config, titulo: `Sua lista | ${loja.nome}`, atualizar: ['lendo', 'orcar'].includes(p.etapa) };
@@ -139,11 +144,11 @@ export function pedidoDaFamilia({ config, p, loja, link, erro, valores }) {
     revisando: () => conferir({ p, erro, valores }),
     orcar: () => html`${topo(`Recebemos, ${p.familia}`, 'A papelaria está conferindo os preços. O orçamento aparece nesta mesma página.')}${alerta(erro)}<div class="folha"><p>Guarde este link ou avise a papelaria agora: a sua mensagem já leva o endereço da lista.</p><div class="acoes">${falar(`Oi! Sou ${p.familia} e mandei minha lista escolar pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div></div>${itens()}${apagarPedido(p)}`,
     enviado: () => escolher({ p, loja, erro }),
-    separar: () => html`${topo('Pedido confirmado', 'A papelaria já pode separar o seu material e vai avisar quando ficar pronto.')}${comprovante()}<div class="acoes solta">${falar(`Oi! Sou ${p.familia} e confirmei meu pedido pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp', 'botao sobre')}</div>${itens()}`,
-    pronto: () => html`${topo('Pode vir buscar', 'Mostre esta etiqueta no balcão.')}${comprovante(['Endereço', loja.endereco])}<div class="acoes solta">${falar(`Oi! Sou ${p.familia}, sobre o meu pedido: ${link}`, 'Falar com a papelaria', 'botao sobre')}</div>${itens()}`,
-    entregue: () => html`${topo('Pedido entregue', 'Boas aulas!')}${comprovante()}<div class="acoes solta"><a class="botao sobre" href="/l/${loja.slug}">Mandar outra lista</a></div>`,
+    separar: () => html`${topo('Pedido confirmado', 'A papelaria já pode separar o seu material e vai avisar quando ficar pronto.')}${comprovante()}<div class="acoes solta">${falar(`Oi! Sou ${p.familia} e confirmei meu pedido pelo Tá na Lista: ${link}`, 'Avisar a papelaria no WhatsApp')}</div>${itens()}`,
+    pronto: () => html`${topo('Pode vir buscar', 'Mostre esta etiqueta no balcão.')}${comprovante(['Endereço', loja.endereco])}<div class="acoes solta">${falar(`Oi! Sou ${p.familia}, sobre o meu pedido: ${link}`, 'Falar com a papelaria')}</div>${itens()}`,
+    entregue: () => html`${topo('Pedido entregue', 'Boas aulas!')}${comprovante()}<div class="acoes solta"><a class="botao" href="/l/${loja.slug}">Mandar outra lista</a></div>`,
   }[p.etapa]();
-  return familiar({ ...base, corpo: html`${daLoja(loja)}${base.atualizar ? html`<div data-aguardar="/p/${p.id}/status" data-etapa="${p.etapa}">${corpo}</div>` : corpo}` });
+  return familiar({ ...base, classe: ['separar', 'pronto', 'entregue'].includes(p.etapa) ? 'bem' : '', corpo: html`${daLoja(loja)}${etapas(p.etapa)}${base.atualizar ? html`<div data-aguardar="/p/${p.id}/status" data-etapa="${p.etapa}">${corpo}</div>` : corpo}` });
 }
 
 /* ---------- Papelaria ---------- */
@@ -165,7 +170,7 @@ export function painel({ config, loja, pedidos }) {
     config, loja, menu: '/painel', largura: pedidos.length > 0 && 'mesa', titulo: `${orcar ? `(${orcar}) ` : ''}Pedidos | Tá na Lista`,
     corpo: html`${daLoja(loja)}${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : pedidos.length ? 'Tudo orçado' : 'Pronto para receber listas', situacao(loja))}
 <p class="aviso novidade" data-novidades="/painel/novidades" data-atual="${assinatura(pedidos)}" role="status" hidden>Chegou novidade. <a href="/painel">Atualizar os pedidos</a></p>
-${pedidos.length ? html`<div class="quadro"><section>${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}</section><section>${grupo('separar', 'Para separar', 'Nada para separar.')}</section><section>${grupo('pronto', 'Prontos para retirada')}${grupo('enviado', 'Esperando a família')}${grupo('entregue', 'Entregues')}</section></div>`
+${pedidos.length ? html`<div class="quadro"><section>${grupo('orcar', 'Para orçar', 'Nenhuma lista esperando.')}</section><section>${grupo('separar', 'Para separar', 'Nada para separar.')}</section><section>${grupo('pronto', 'Prontos para retirada', 'Nada pronto ainda.')}${grupo('enviado', 'Esperando a família')}${grupo('entregue', 'Entregues')}</section></div>`
     : html`<div class="folha"><h2>Falta só as famílias saberem</h2><p>Mande o seu link no WhatsApp ou imprima o cartaz com o QR Code. As listas aparecem aqui.</p><div class="acoes"><a class="botao" href="/divulgar">Divulgar a minha loja</a>${externo(`/l/${loja.slug}`, 'Mandar uma lista de teste', 'botao claro')}</div></div>`}`,
   });
 }
@@ -178,13 +183,13 @@ function itensComPreco(todos, tirar) {
   const linha = ({ i, x }) => html`<div class="precos ${i.falta ? 'riscado' : preco(i, 'eco') === null && 'sem'}" data-item>${qtd(i.qtd)}<span><strong>${i.nome}</strong>${naLista(i)}</span>${doisPrecos(i.nome, i, x)}
 <div class="ajustes"><label><input type="checkbox" name="falta${x}" value="1" ${i.falta && 'checked'}> ${tirar}</label><details><summary>Corrigir item</summary><div class="corrige"><label>Produto<input type="text" name="nome${x}" value="${i.nome}" maxlength="120" list="produtos" autocomplete="off"></label><label>Quantidade<input type="number" name="qtd${x}" value="${i.qtd}" min="1" max="999" inputmode="numeric"></label></div></details></div></div>`;
   const [sem, com] = [itens.filter(falta), itens.filter((v) => !falta(v))];
-  return html`${sem.length > 0 && html`<h2>Falta o preço de ${n(sem.length, 'item', 'itens')}</h2>`}<p class="nota">Deixe o completo vazio se você só tiver uma opção.</p>${cabeca}${sem.map(linha)}${sem.length > 0 && com.length > 0 && html`<h2>Confira os outros ${com.length}</h2>`}${com.map(linha)}`;
+  return html`${sem.length > 0 && html`<h2>${n(sem.length, 'item', 'itens')} sem preço</h2>`}<p class="nota">Deixe o completo vazio se você só tiver uma opção.</p>${cabeca}${sem.map(linha)}${sem.length > 0 && com.length > 0 && html`<h2>Confira os outros ${com.length}</h2>`}${com.map(linha)}`;
 }
 const arquivosDe = (p, arquivos) => arquivos.length > 0 && html`<details class="folha" open><summary>Lista original</summary>${arquivos.map(({ n: k, tipo }) => (tipo === 'application/pdf' ? html`<p><a href="/p/${p.id}/arquivo/${k}">Baixar o PDF da lista</a></p>` : html`<a href="/p/${p.id}/arquivo/${k}" target="_blank" rel="noopener"><img class="foto" src="/p/${p.id}/arquivo/${k}" alt="Foto ${k + 1} da lista. Toque para ampliar."></a>`))}</details>`;
 
 export function pedidoDaLoja({ config, loja, p, arquivos, link, precos, erro }) {
   const voltar = html`<p><a class="volta" href="/painel">Voltar aos pedidos</a></p>`;
-  const apagar = html`<form method="post" action="/painel/p/${p.id}/apagar" data-confirmar="Apagar este pedido? A família também deixa de ver."><button class="fino">Apagar pedido</button></form>`;
+  const apagar = html`<form method="post" action="/painel/p/${p.id}/apagar" data-confirmar="Apagar este pedido? A família também deixa de ver."><button class="fino perigo">Apagar pedido</button></form>`;
   const ficha = (...mais) => etiqueta([['Nome', p.familia], ['Escola', p.origem], ['WhatsApp', fone(p.whatsapp)], ['Pedido em', quando(p.pedido_em)], ...mais]);
   const receber = () => ficha(['Receber', reais(total(p, daOpcao))]);
   const avisoPronto = `Oi, ${p.familia}! Aqui é da ${loja.nome}. O orçamento da sua lista escolar ficou pronto. Veja e escolha aqui: ${link}`;
@@ -243,7 +248,7 @@ export const umaLista = ({ config, loja, l, foto, precos, salvo }) => {
 <form class="folha pauta" method="post" action="/listas/${l.id}" data-montar data-avisar>${itensComPreco(l.itens, 'Tirar da lista')}
 <datalist id="produtos">${Object.values(precos).map((v) => html`<option value="${v.nome}"></option>`)}</datalist>
 <div class="campo"><label for="extra">Acrescentar itens</label><p class="nota" id="extra-dica">Um por linha.</p><textarea id="extra" name="extra" rows="2" maxlength="2000" aria-describedby="extra-dica"></textarea></div><div class="fixo"><div class="duas totais" data-totais hidden><p>Econômico<strong></strong></p><p>Completo<strong></strong></p></div><div class="acoes"><button>Salvar lista</button></div></div></form>
-<form method="post" action="/listas/${l.id}/apagar" data-confirmar="Apagar esta lista? Os preços continuam guardados."><button class="fino">Apagar lista</button></form>`,
+<form method="post" action="/listas/${l.id}/apagar" data-confirmar="Apagar esta lista? Os preços continuam guardados."><button class="fino perigo">Apagar lista</button></form>`,
   });
 };
 
@@ -268,7 +273,7 @@ export const divulgar = ({ config, loja, link }) => deLoja({
 });
 export const cartaz = ({ config, loja, link }) => pagina({
   config, loja, lado: 'loja cartaz', menu: '/divulgar', titulo: `Cartaz | ${loja.nome}`,
-  corpo: html`<div class="imprimir"><button type="button" class="sobre" data-imprimir hidden>Imprimir</button></div><article class="poster"><p class="quem">${loja.nome}</p><h1>Chegou com a lista da escola?</h1><p class="lide">Aponte a câmera, escolha a escola ou mande a ${config.fotos ? 'foto' : 'lista'} e receba o orçamento.</p><img src="/divulgar/qr.svg" alt="QR Code para mandar a lista" width="320" height="320"><p class="endereco">${link.replace(/^https?:\/\//, '')}</p></article>`,
+  corpo: html`<div class="imprimir"><button type="button" data-imprimir hidden>Imprimir</button></div><article class="poster"><p class="quem">${loja.nome}</p><h1>Chegou com a lista da escola?</h1><p class="lide">Aponte a câmera, escolha a escola ou mande a ${config.fotos ? 'foto' : 'lista'} e receba o orçamento.</p><img src="/divulgar/qr.svg" alt="QR Code para mandar a lista" width="320" height="320"><p class="endereco">${link.replace(/^https?:\/\//, '')}</p></article>`,
 });
 
 export const minhaLoja = ({ config, loja, erro, salvo }) => deLoja({
@@ -276,7 +281,7 @@ export const minhaLoja = ({ config, loja, erro, salvo }) => deLoja({
   corpo: html`${topo('Minha loja', 'É assim que as famílias encontram você.')}${alerta(erro)}${salvo && html`<p class="aviso" role="status">Dados salvos.</p>`}
 <form class="folha" method="post" action="/loja">${campo('nome', 'Nome da papelaria', { value: loja.nome, autocomplete: 'organization', max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: fone(loja.whatsapp), type: 'tel', autocomplete: 'tel-national', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: loja.endereco, opcional: true, max: 160 })}<button>Salvar</button></form>
 <form class="folha" method="post" action="/sair"><h2>Sair</h2><p>Você está na conta ${loja.email}.</p><button class="claro">Sair da conta</button></form>
-<form class="folha" method="post" action="/loja/apagar" data-confirmar="Apagar a conta, os preços e todos os pedidos? Não dá para desfazer."><h2>Apagar a conta</h2><p>Remove os preços, os pedidos e as fotos. Os links enviados deixam de funcionar.</p>${campo('senha', 'Sua senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button class="claro">Apagar conta</button></form>`,
+<form class="folha" method="post" action="/loja/apagar" data-confirmar="Apagar a conta, os preços e todos os pedidos? Não dá para desfazer."><h2>Apagar a conta</h2><p>Remove os preços, os pedidos e as fotos. Os links enviados deixam de funcionar.</p>${campo('senha', 'Sua senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button class="claro perigo">Apagar conta</button></form>`,
 });
 
 export function plano({ config, loja, payment, link, podePagar, erro }) {

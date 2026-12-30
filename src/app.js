@@ -25,9 +25,11 @@ const ASSETS = {
   '/icone.svg': ['public/icone.svg', 'image/svg+xml'],
   '/cartao.png': ['public/cartao.png', 'image/png'],
   '/fonts/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
+  '/fonts/atkinson.woff2': ['public/fonts/atkinson.woff2', 'font/woff2'],
   '/fonts/kalam.woff2': ['public/fonts/kalam.woff2', 'font/woff2'],
   '/exemplo/app.js': ['demo/app.js', JS],
   '/exemplo/logica.js': ['src/logica.js', JS],
+  '/exemplo/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
   '/exemplo/estilo.css': ['public/estilo.css', 'text/css; charset=utf-8'],
 };
 for (const [url, [path, type]] of Object.entries(ASSETS)) ASSETS[url] = { type, body: ler(path) };
