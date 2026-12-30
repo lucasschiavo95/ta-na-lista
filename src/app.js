@@ -5,7 +5,7 @@ import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, semPreco } from './logica.js';
+import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -232,6 +232,29 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }
     Object.assign(p, { etapa: 'orcar', pedido_em: Date.now() });
   });
+  /** Muda um pedido já confirmado: item que acabou, quantidade, opção ou item novo. Devolve o erro, se houver. */
+  function ajustar(p, form, precos) {
+    let mudou = false;
+    p.itens.forEach((i, x) => {
+      if (i.tenho || (i.falta && !i.saiu) || !form.has(`qtd${x}`)) return;
+      const tirar = form.has(`tirar${x}`); const qtd = quantidade(form.get(`qtd${x}`), i.qtd); const opcao = form.has(`opcao${x}`) ? (form.get(`opcao${x}`) === 'comp' ? 'comp' : 'eco') : i.opcao;
+      if (tirar === Boolean(i.saiu) && qtd === i.qtd && opcao === i.opcao) return;
+      // Trocou, aumentou ou voltou para o pedido: alguém precisa pegar de novo na prateleira.
+      if (opcao !== i.opcao || qtd > i.qtd || (i.saiu && !tirar)) i.separado = false;
+      Object.assign(i, { qtd, opcao, falta: tirar, saiu: tirar }); mudou = true;
+    });
+    const novos = precificar(lerTexto((form.get('extra') ?? '').slice(0, 2000)), precos).map(({ acabou, ...i }) => ({ ...i, extra: true, opcao: 'eco' }));
+    const sem = novos.filter((i) => preco(i, 'eco') === null);
+    if (sem.length) return `Falta o preço de ${sem.map((i) => i.nome).join(', ')}. Cadastre em Preços e inclua de novo.`;
+    if (p.itens.length + novos.length > MAX_ITENS) return `O pedido pode ter até ${MAX_ITENS} itens.`;
+    p.itens.push(...novos);
+    if (!orcaveis(p).length) return 'Para tirar tudo, volte e cancele o pedido.';
+    if (!mudou && !novos.length) return null;
+    Object.assign(p, { mudou_em: Date.now(), avisado_em: null });
+    if (orcaveis(p).some((i) => !i.separado)) p.etapa = 'separar';
+    return null;
+  }
+  const cancelar = (id, por) => db.mudar(id, ['separar', 'pronto'], (p) => { Object.assign(p, { etapa: 'cancelado', cancelado_em: Date.now(), cancelado_por: por }); });
   const completo = (p) => orcaveis(p).length > 0 && !semPreco(p).length;
   function fechar(p, form) {
     p.itens.forEach((i, x) => { i.opcao = form.get(`opcao${x}`) === 'comp' ? 'comp' : 'eco'; });
@@ -380,6 +403,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       if (p && respondeNaHora(p, db.loja(p.loja_id))) db.enviar(id, true);
       return ir(`/p/${id}`);
     }],
+    ['POST', /^\/p\/([\w-]+)\/cancelar$/, (req, id) => { existe(db.pedido(id)); cancelar(id, 'familia'); return ir(`/p/${id}`); }],
     ['POST', /^\/p\/([\w-]+)\/apagar$/, (req, id) => {
       const p = existe(db.pedido(id));
       if (['separar', 'pronto', 'entregue'].includes(p.etapa)) return ir(`/p/${id}`);
@@ -456,7 +480,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['POST', /^\/painel\/p\/([\w-]+)\/reabrir$/, (req, id) => { meuPedido(req, id); db.mudar(id, ['enviado'], (p) => { p.etapa = 'orcar'; }); return ir(`/painel/p/${id}`); }],
     ['POST', /^\/painel\/p\/([\w-]+)\/renovar$/, (req, id) => { meuPedido(req, id); const p = renovar(id); if (p && completo(p)) db.enviar(id); return ir(`/painel/p/${id}`); }],
     /* A conversa do WhatsApp foi aberta. Quem está no balcão ao lado vê, e não avisa duas vezes. */
-    ['POST', /^\/painel\/p\/([\w-]+)\/avisei$/, (req, id) => { meuPedido(req, id); return json({ salvo: Boolean(db.mudar(id, ['enviado', 'pronto'], (p) => { p.avisado_em = Date.now(); })) }); }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/avisei$/, (req, id) => { meuPedido(req, id); return json({ salvo: Boolean(db.mudar(id, ['enviado', 'separar', 'pronto'], (p) => { if (p.etapa === 'separar' && !p.mudou_em) return false; p.avisado_em = Date.now(); })) }); }],
     /* A loja confirma pelo cliente: ele está no balcão, ou ligou. */
     ['GET', /^\/painel\/p\/([\w-]+)\/fechar$/, (req, id) => { const { loja, p } = meuPedido(req, id); return p.etapa === 'enviado' ? page(views.fecharPedido({ config, loja, p })) : ir(`/painel/p/${id}`); }],
     ['POST', /^\/painel\/p\/([\w-]+)\/fechar$/, async (req, id) => {
@@ -476,11 +500,24 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const p = db.mudar(id, ['separar'], (q) => {
         q.itens.forEach((i, x) => { i.separado = form.has(`sep${x}`); });
         falta = orcaveis(q).filter((i) => !i.separado).length;
-        if (pronto && !falta) Object.assign(q, { etapa: 'pronto', avisado_em: null });
+        if (pronto && !falta) Object.assign(q, { etapa: 'pronto', mudou_em: q.avisado_em ? null : q.mudou_em, avisado_em: null });
       });
       if ((req.headers.accept ?? '').includes('application/json')) return json({ salvo: Boolean(p) });
-      if (p && pronto && falta) return telaLoja(req, loja, p, `Falta marcar ${falta === 1 ? '1 item' : `${falta} itens`}.`, 400);
+      if (p && pronto && falta) return telaLoja(req, loja, p, `Falta marcar ${falta === 1 ? '1 item' : `${falta} itens`}. Se acabou na loja, toque em “Ajustar o pedido”.`, 400);
       return ir(pronto ? `/painel/p/${id}` : '/painel');
+    }],
+    ['GET', /^\/painel\/p\/([\w-]+)\/ajustar$/, (req, id) => { const { loja, p } = meuPedido(req, id); return ['separar', 'pronto'].includes(p.etapa) ? page(views.ajustarPedido({ config, loja, p })) : ir(`/painel/p/${id}`); }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/ajustar$/, async (req, id) => {
+      const { loja } = meuPedido(req, id); const form = await formulario(req); const precos = db.precos(loja.id); let erro; let tentou;
+      db.mudar(id, ['separar', 'pronto'], (q) => { tentou = q; erro = ajustar(q, form, precos); return !erro; });
+      return erro ? page(views.ajustarPedido({ config, loja, p: tentou, erro, extra: (form.get('extra') ?? '').slice(0, 2000) }), 400) : ir(`/painel/p/${id}`);
+    }],
+    ['POST', /^\/painel\/p\/([\w-]+)\/cancelar$/, (req, id) => { meuPedido(req, id); cancelar(id, 'loja'); return ir(`/painel/p/${id}`); }],
+    /* Desfaz um toque errado: volta para a etapa que combina com o que já foi separado. */
+    ['POST', /^\/painel\/p\/([\w-]+)\/voltar$/, (req, id) => {
+      meuPedido(req, id);
+      db.mudar(id, ['pronto', 'entregue', 'cancelado'], (p) => { Object.assign(p, { etapa: p.etapa !== 'pronto' && orcaveis(p).every((i) => i.separado) ? 'pronto' : 'separar', cancelado_em: null, cancelado_por: '' }); });
+      return ir(`/painel/p/${id}`);
     }],
     ['POST', /^\/painel\/p\/([\w-]+)\/entregar$/, (req, id) => { meuPedido(req, id); db.mudar(id, ['pronto', 'separar'], (p) => { if (p.etapa === 'separar' && !fechadoNaLoja(p)) return false; p.etapa = 'entregue'; }); return ir('/painel'); }],
     ['POST', /^\/painel\/p\/([\w-]+)\/apagar$/, (req, id) => { meuPedido(req, id); db.apagarPedido(id); return ir('/painel'); }],

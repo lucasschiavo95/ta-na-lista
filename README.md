@@ -65,6 +65,12 @@ Em **Pedidos**, "Atender no balcão" faz o orçamento de quem chegou com a lista
 
 Um orçamento mandado pela página também pode ser fechado pela loja, em "Confirmar pelo cliente".
 
+## Quando o pedido muda
+
+Depois da confirmação, "Ajustar o pedido" tira o que acabou, muda quantidade ou opção e inclui itens que tenham preço na tabela. O total é refeito, a família vê o que saiu e a mensagem para avisar fica pronta. O que aumentou volta para a separação.
+
+A loja e a família podem cancelar até a entrega. O cancelado não entra na soma, e a loja vê o que devolver à prateleira. Entregue, cancelado e pronto têm um botão para desfazer.
+
 ## Orçamento que não foi confirmado
 
 Um orçamento vale 5 dias. Em **Pedidos**, cada um mostra quando vence e se ainda falta avisar a família. A tela do pedido traz um lembrete pronto, e anota quando alguém da equipe abriu a conversa no WhatsApp. O envio é da pessoa: o serviço só sabe que a conversa foi aberta.

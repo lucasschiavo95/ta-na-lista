@@ -133,7 +133,7 @@ if (espera) {
       const r = await fetch(espera.dataset.aguardar);
       if (r.status === 404 || (r.ok && (await r.json()).etapa !== espera.dataset.etapa)) return location.reload();
     } catch { /* sem internet: tenta de novo */ }
-    setTimeout(olhar, espera.dataset.etapa === 'orcar' ? 15_000 : 2500);
+    setTimeout(olhar, { orcar: 15_000, separar: 60_000 }[espera.dataset.etapa] ?? 2500);
   };
   setTimeout(olhar, 1500);
 }
@@ -308,6 +308,11 @@ if (orcamento) {
     const marcados = $$('input[type=radio]:checked', orcamento);
     for (const b of $$('[data-todos]', orcamento)) b.setAttribute('aria-pressed', marcados.every((r) => r.value === b.dataset.todos));
   };
+  // Ajuste de um pedido confirmado: a quantidade muda aqui, e o que sai conta zero.
+  for (const li of $$('[data-ajuste]', orcamento)) li.addEventListener('input', () => {
+    const fora = $('[name^=tirar]', li).checked; const q = Math.max(1, Math.trunc(Number($('[name^=qtd]', li).value)) || 1);
+    li.classList.toggle('riscado', fora); li.dataset.qtd = fora ? 0 : q; $('.q', li).textContent = `${q} ×`; somar();
+  });
   orcamento.addEventListener('change', somar);
   for (const b of $$('[data-todos]', orcamento)) b.addEventListener('click', () => { for (const r of $$(`input[value=${b.dataset.todos}]`, orcamento)) r.checked = true; somar(); });
   somar();
@@ -347,14 +352,14 @@ const lembrar = (loja, listas) => { try { if (listas.length) localStorage.setIte
 const desta = $('[data-lembrar]');
 if (desta) {
   const { lembrar: id, loja, nome, etapa } = desta.dataset;
-  lembrar(loja, [...(etapa === 'entregue' ? [] : [{ id, nome }]), ...lembradas(loja).filter((l) => l.id !== id)]);
+  lembrar(loja, [...(['entregue', 'cancelado'].includes(etapa) ? [] : [{ id, nome }]), ...lembradas(loja).filter((l) => l.id !== id)]);
 }
 const daqui = location.pathname.match(/^\/l\/([\w-]+)$/)?.[1];
 if (daqui) (async () => {
   const listas = lembradas(daqui); if (!listas.length) return;
   const achadas = (await Promise.all(listas.map(async (l) => {
     try { const r = await fetch(`/p/${l.id}/status`); return r.status === 404 ? null : { ...l, etapa: r.ok ? (await r.json()).etapa : '' }; } catch { return { ...l, etapa: '' }; }
-  }))).filter((l) => l && l.etapa !== 'entregue');
+  }))).filter((l) => l && !['entregue', 'cancelado'].includes(l.etapa));
   lembrar(daqui, achadas.map(({ id, nome }) => ({ id, nome }))); if (!achadas.length) return;
   const cartao = Object.assign(document.createElement('section'), { className: 'folha minhas' }); const ul = Object.assign(document.createElement('ul'), { className: 'pedidos' });
   cartao.append(Object.assign(document.createElement('h2'), { textContent: achadas.length === 1 ? 'Sua lista' : 'Suas listas' }), ul);

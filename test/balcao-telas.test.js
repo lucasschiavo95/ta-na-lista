@@ -67,3 +67,24 @@ test('painel: o lembrete fica anotado, a busca abre os recolhidos, e as telas pa
   const p = await novo(); await p.goto(`${a.base}/painel`); assert.equal(await p.isVisible('text=Renata'), false); for (const f of ['Bia', 'Caio', 'Davi']) await pedir(f); await p.reload(); await p.fill('#busca', 'renata'); assert.equal(await p.isVisible('text=Renata'), true, 'a busca acha o que está recolhido');
   await p.goto(`${a.base}/painel/p/${id}`); await Promise.all([p.waitForEvent('popup'), p.click('text=Avisar no WhatsApp')]); await p.waitForSelector('text=Conversa aberta agora'); assert.ok(a.db.pedido(id).avisado_em); assert.deepEqual(erros, []); await navegador.close(); a.close();
 });
+
+test('ajustar um pedido confirmado: o total acompanha, e as telas passam na conferência', async () => {
+  const a = await subir({ leitor: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Colégio A | 4º ano\n2 cadernos universitários\n1 tesoura\n1 mochila' }); await ana.post('/listas/na-hora', { na_hora: '1' }); const [l] = a.db.listas(ana.id); await ana.post('/precos', Object.fromEntries(l.itens.flatMap((i, x) => [[`eco:${i.codigo}`, '10'], [`comp:${i.codigo}`, x ? '20' : '']])));
+  const pedir = async (familia) => { const id = (await a.visita.post(`/l/${ana.slug}/lista`, { lista: l.id })).headers.get('location').slice(3); await a.visita.post(`/p/${id}/pedir`, { familia, whatsapp: '11 95555-0101' }); await a.visita.post(`/p/${id}/confirmar`, { versao: String(a.db.pedido(id).enviado_em) }); return id; };
+  const id = await pedir('Carla'); const cancelado = await pedir('Marcos'); await ana.post(`/painel/p/${cancelado}/separar`, { acao: 'salvar', sep0: '1' }); await a.visita.post(`/p/${cancelado}/cancelar`);
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {}); const erros = []; const [name, value] = ana.cookie.split('=');
+  const novo = async (o) => { const c = await navegador.newContext({ viewport: { width: 390, height: 844 }, ...o }); await c.addCookies([{ name, value, url: a.base }]); const p = await c.newPage(); p.on('pageerror', (e) => erros.push(e.message)); return p; };
+  const p = await novo(); const total = () => p.innerText('[data-total] strong'); await p.goto(`${a.base}/painel/p/${id}`); await p.click('text=Ajustar o pedido'); assert.match(await total(), /40,00/);
+  await p.check('[name=tirar2]'); assert.match(await total(), /30,00/); await p.fill('[name=qtd0]', '3'); assert.match(await total(), /40,00/); await p.locator('[name=opcao1][value=comp]').check(); assert.match(await total(), /50,00/); assert.equal(await p.locator('.riscado').count(), 1);
+  await p.click('main button:has-text("Salvar")'); await p.waitForSelector('text=O pedido mudou'); assert.match(await p.innerText('.soma'), /50,00/);
+  await Promise.all([[320, 'dark'], [390, 'light'], [1280, 'light']].map(async ([width, colorScheme]) => {
+    const t = await novo({ viewport: { width, height: 844 }, colorScheme, bypassCSP: true });
+    for (const [u, n] of [[`/painel/p/${id}/ajustar`, 'ajustar'], [`/painel/p/${id}`, 'separar'], [`/painel/p/${cancelado}`, 'cancelado'], [`/p/${id}`, 'familia'], [`/p/${cancelado}`, 'familia-cancelado']]) {
+      await t.goto(a.base + u); await t.addScriptTag({ content: axe.source });
+      assert.deepEqual((await t.evaluate(() => axe.run())).violations.map((v) => `${n} ${width}: ${v.id} ${v.nodes[0].html.slice(0, 120)}`), []); // eslint-disable-line no-undef
+      assert.ok(await t.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${n} passa da largura em ${width}`);
+      if (process.env.FOTOS) await t.screenshot({ path: `${process.env.FOTOS}/ajuste-${width}-${n}.png`, fullPage: true });
+    }
+  }));
+  assert.deepEqual(erros, []); await navegador.close(); a.close();
+});
