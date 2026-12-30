@@ -335,8 +335,8 @@ export const preco = (item, opcao) => (opcao === 'eco' ? item.eco ?? item.comp :
 export const semPreco = (pedido) => orcaveis(pedido).filter((i) => preco(i, 'eco') === null);
 export const total = (pedido, escolha) => orcaveis(pedido).reduce((soma, i) => soma + (preco(i, typeof escolha === 'function' ? escolha(i) : escolha) ?? 0) * i.qtd, 0);
 
-/** Preenche com os preços da papelaria. O que ela digitar uma vez volta preenchido na próxima. */
-export const precificar = (itens, precos) => itens.map((i) => ({ ...i, eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null }));
+/** Preenche com os preços da papelaria. O que ela digitar uma vez volta preenchido na próxima. `acabou` = ela marcou o produto como em falta. */
+export const precificar = (itens, precos) => itens.map((i) => ({ ...i, eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null, acabou: Boolean(precos[i.codigo]?.falta) }));
 export const tabelaInicial = () => Object.fromEntries(CATALOGO.map(({ id, nome, eco, comp }) => [id, { nome, eco, comp }]));
 
 /** Código de um nome escrito pela papelaria: primeiro a tabela dela, depois o catálogo. */
@@ -345,6 +345,21 @@ export function codigoPara(nome, precos = {}) {
   return Object.entries(precos).find(([, p]) => normal(p.nome) === alvo)?.[0] ?? montarItem({ linha: nome, nome, qtd: 1 }).codigo;
 }
 export const nomeDoCodigo = (codigo, nome) => itemDoCatalogo(codigo)?.nome ?? nome;
+
+/** A tabela com colunas separadas por tabulação: cola direto em uma planilha e volta igual em `lerTabela`. */
+export const escreverTabela = (precos) => Object.values(precos).filter((v) => v.eco !== null || v.comp !== null).map((v) => [v.nome.replace(/[\t\n;]/g, ' '), semSimbolo(v.eco), semSimbolo(v.comp)].join('\t')).join('\n');
+
+/** O que falta separar em todos os pedidos, somado por produto e opção. */
+export function somarItens(pedidos) {
+  const soma = new Map();
+  for (const p of pedidos) for (const i of orcaveis(p)) {
+    if (i.separado) continue;
+    const opcao = preco(i, 'eco') === preco(i, 'comp') ? '' : i.opcao ?? 'eco'; const chave = `${i.codigo}|${opcao}`;
+    const s = soma.get(chave) ?? { nome: i.nome, opcao, qtd: 0, pedidos: new Set() };
+    s.qtd += i.qtd; s.pedidos.add(p.id); soma.set(chave, s);
+  }
+  return [...soma.values()].map((s) => ({ ...s, pedidos: s.pedidos.size })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || b.opcao.localeCompare(a.opcao));
+}
 
 /** Tabela colada de uma planilha: nome, preço econômico e, se houver, preço completo. */
 export function lerTabela(texto) {

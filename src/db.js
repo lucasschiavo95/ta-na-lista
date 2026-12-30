@@ -42,7 +42,7 @@ export function openDb(path) {
     );
     create table if not exists precos (
       loja_id text not null references lojas(id) on delete cascade, codigo text not null,
-      nome text not null, eco integer, comp integer, primary key (loja_id, codigo)
+      nome text not null, eco integer, comp integer, falta integer not null default 0, primary key (loja_id, codigo)
     );
     create table if not exists pedidos (
       id text primary key, loja_id text not null references lojas(id) on delete cascade,
@@ -69,7 +69,7 @@ export function openDb(path) {
     create index if not exists pagamentos_loja on pagamentos(loja_id);
   `);
   // Bancos criados antes das listas de escolas.
-  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`]]) {
+  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0']]) {
     if (!db.prepare(`select 1 from pragma_table_info(?) where name=?`).get(tabela, coluna)) db.exec(`alter table ${tabela} add column ${coluna} ${tipo}`);
   }
   const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -82,7 +82,8 @@ export function openDb(path) {
   const abrir = (linha) => linha && { ...linha, itens: JSON.parse(linha.itens) };
   const gravar = (p) => run('update pedidos set etapa=?, familia=?, whatsapp=?, itens=?, erro=?, tentativas=?, pedido_em=?, enviado_em=?, confirmado_em=? where id=?',
     p.etapa, p.familia, p.whatsapp, JSON.stringify(p.itens), p.erro, p.tentativas, p.pedido_em, p.enviado_em, p.confirmado_em, p.id);
-  const guardarPreco = (lojaId, codigo, { nome, eco, comp }) => run('insert into precos values (?,?,?,?,?) on conflict(loja_id,codigo) do update set nome=excluded.nome, eco=excluded.eco, comp=excluded.comp', lojaId, codigo, nome, eco, comp);
+  /** Quem só muda o preço não diz nada sobre o estoque: sem `falta`, vale o que já estava marcado. */
+  const guardarPreco = (lojaId, codigo, { nome, eco, comp, falta }) => run('insert into precos (loja_id,codigo,nome,eco,comp,falta) values (?,?,?,?,?,?) on conflict(loja_id,codigo) do update set nome=excluded.nome, eco=excluded.eco, comp=excluded.comp, falta=coalesce(?,falta)', lojaId, codigo, nome, eco, comp, falta ? 1 : 0, falta === undefined ? null : Number(falta));
 
   // Uma leitura interrompida por reinício não pode deixar a família esperando para sempre.
   run(`update lojas set leituras = max(0, leituras - (select count(*) from pedidos where loja_id=lojas.id and etapa='lendo'))`);
@@ -136,8 +137,8 @@ export function openDb(path) {
 
     /** O catálogo inteiro, com os preços que a papelaria já informou. */
     precos(lojaId) {
-      const tabela = Object.fromEntries(CATALOGO.map(({ id, nome }) => [id, { nome, eco: null, comp: null }]));
-      for (const { codigo, nome, eco, comp } of all('select * from precos where loja_id=? order by nome', lojaId)) tabela[codigo] = { nome, eco, comp };
+      const tabela = Object.fromEntries(CATALOGO.map(({ id, nome }) => [id, { nome, eco: null, comp: null, falta: false }]));
+      for (const { codigo, nome, eco, comp, falta } of all('select * from precos where loja_id=? order by nome', lojaId)) tabela[codigo] = { nome, eco, comp, falta: Boolean(falta) };
       return tabela;
     },
     guardarPrecos: (lojaId, lista) => transaction(() => { for (const [codigo, preco] of lista) guardarPreco(lojaId, codigo, preco); }),

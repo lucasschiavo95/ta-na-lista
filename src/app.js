@@ -5,7 +5,7 @@ import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, pago } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
+import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, semPreco } from './logica.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -25,6 +25,7 @@ const ASSETS = {
   '/logica.js': ['src/logica.js', JS],
   '/icone.svg': ['public/icone.svg', 'image/svg+xml'],
   '/cartao.png': ['public/cartao.png', 'image/png'],
+  ...Object.fromEntries(Object.keys(views.CORES).map((c) => [`/cartao-${c}.png`, [`public/cartao-${c}.png`, 'image/png']])),
   '/fonts/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
   '/fonts/algarismos.woff2': ['public/fonts/algarismos.woff2', 'font/woff2'],
   '/fonts/atkinson.woff2': ['public/fonts/atkinson.woff2', 'font/woff2'],
@@ -194,7 +195,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   const urlDaTurma = (req, loja, listas, l) => `${base(req)}/l/${loja.slug}/t/${linkDaTurma(listas, l)}`;
   /** Pedido feito a partir da lista de uma escola: a família pode repassar o link da turma. */
   const turmaDoPedido = (req, loja, p) => { const listas = p.origem ? db.listas(loja.id) : []; const l = listas.find((x) => `${x.escola}, ${x.turma}` === p.origem); return l && { nome: `${l.turma}, ${l.escola}`, link: urlDaTurma(req, loja, listas, l) }; };
-  const telaFamilia = (req, p, extra = {}, status = 200) => { const loja = db.loja(p.loja_id); return page(views.pedidoDaFamilia({ config, p, loja, link: `${base(req)}/p/${p.id}`, turma: turmaDoPedido(req, loja, p), ...extra }), status); };
+  const telaFamilia = (req, p, extra = {}, status = 200) => {
+    const loja = db.loja(p.loja_id); if (p.etapa === 'revisando') p.itens = precificar(p.itens, db.precos(loja.id));
+    return page(views.pedidoDaFamilia({ config, p, loja, link: `${base(req)}/p/${p.id}`, turma: turmaDoPedido(req, loja, p), ...extra }), status);
+  };
   function telaLoja(req, loja, p, erro, status = 200) {
     const precos = db.precos(loja.id);
     return page(views.pedidoDaLoja({ config, loja, p, precos, arquivos: db.arquivos(p.id), link: `${base(req)}/p/${p.id}`, erro }), status);
@@ -220,7 +224,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   const lembrarPrecos = (lojaId, p) => db.guardarPrecos(lojaId, orcaveis(p).filter((i) => i.eco !== null || i.comp !== null).map((i) => [i.codigo, { nome: i.nome, eco: i.eco, comp: i.comp }]));
 
   /** Lista de escola, pedida sem mudar os itens, com tudo precificado: a loja pode deixar responder sozinha. */
-  const respondeNaHora = (p, loja) => Boolean(loja.na_hora && p.origem && !p.itens.some((i) => i.extra) && !semPreco(p).length);
+  const respondeNaHora = (p, loja) => Boolean(loja.na_hora && p.origem && orcaveis(p).length && !p.itens.some((i) => i.extra) && !semPreco(p).length);
   const lerTitulo = (form) => ['escola', 'turma'].map((k) => umaLinha(form.get(k)).slice(0, 80));
   const limpar = (itens) => itens.filter((i) => !i.extra).map(({ linha, codigo, nome, qtd, coletivo }) => ({ linha, codigo, nome, qtd, coletivo, tenho: false }));
   function guardarListas(loja, novas) {
@@ -232,13 +236,18 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   function faltandoPreco(lojaId) {
     const precos = db.precos(lojaId); const vistos = new Map();
     for (const l of db.listas(lojaId)) for (const codigo of new Set(l.itens.map((i) => i.codigo))) {
-      if ((precos[codigo]?.eco ?? precos[codigo]?.comp ?? null) !== null) continue;
+      if (precos[codigo]?.falta || (precos[codigo]?.eco ?? precos[codigo]?.comp ?? null) !== null) continue;
       const v = vistos.get(codigo) ?? { codigo, nome: precos[codigo]?.nome ?? l.itens.find((i) => i.codigo === codigo).nome, listas: 0 };
       v.listas++; vistos.set(codigo, v);
     }
     return [...vistos.values()].sort((a, b) => b.listas - a.listas);
   }
   const telaListas = (loja, extra = {}, status = 200) => page(views.listas({ config, loja, listas: db.listas(loja.id).map((l) => ({ ...l, itens: precificar(l.itens, db.precos(loja.id)) })), leituras: db.leiturasDeLista(loja.id), podeFoto: podeFoto(db.loja(loja.id)), ...extra }), status);
+
+  function telaLista(req, loja, id, extra = {}, status = 200) {
+    const l = existe(db.lista(loja.id, id)); const precos = db.precos(loja.id);
+    return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, foto: comFotos(db.fotoDaLista(loja.id, id)), precos, link: urlDaTurma(req, loja, db.listas(loja.id), l), ...extra }), status);
+  }
 
   const rotas = [
     ['GET', /^\/$/, () => page(views.inicio({ config }))],
@@ -307,7 +316,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         if (!q.itens.some((i) => !i.tenho)) erro = 'Deixe pelo menos um item sem marcar.';
         else if (!familia) erro = 'Escreva o seu nome.';
         else if (!whatsapp) erro = 'Confira o WhatsApp: use o DDD e o número.';
-        else Object.assign(q, { etapa: 'orcar', familia, whatsapp, pedido_em: Date.now(), itens: precificar(q.itens, precos) });
+        else Object.assign(q, { etapa: 'orcar', familia, whatsapp, pedido_em: Date.now(), itens: precificar(q.itens, precos).map(({ acabou, ...i }) => (acabou ? { ...i, falta: true } : i)) });
       });
       // Redireciona para que recarregar a página não inclua o item outra vez.
       if (p && incluir) return ir(`/p/${id}#extra`);
@@ -374,11 +383,15 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const pedidos = db.pedidos(exigirLoja(req).id); const agora = Date.now(); const desde = Number(url.searchParams.get('desde')) || agora;
       return json({ atual: views.assinatura(pedidos), agora, novos: views.novidades(pedidos, desde, agora) });
     }],
+    ['GET', /^\/painel\/itens$/, (req) => { const loja = exigirLoja(req); return page(views.itensJuntos({ config, loja, pedidos: db.pedidos(loja.id) })); }],
     ['GET', /^\/painel\/p\/([\w-]+)$/, (req, id) => {
       const { loja, p } = meuPedido(req, id);
       if (p.etapa === 'orcar') { // preços aprendidos depois que a lista chegou
         const precos = db.precos(loja.id);
-        p.itens.forEach((i) => { if (i.eco === null && i.comp === null) Object.assign(i, { eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null }); });
+        p.itens.forEach((i) => {
+          if (i.eco === null && i.comp === null) Object.assign(i, { eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null });
+          i.falta ??= Boolean(precos[i.codigo]?.falta); // depois que a papelaria salva o pedido, vale o que ela marcou nele
+        });
       }
       return telaLoja(req, loja, p);
     }],
@@ -452,9 +465,15 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       db.guardarPrecos(loja.id, faltandoPreco(loja.id).map(({ codigo, nome }) => [codigo, { nome, eco: centavos(form.get(`eco:${codigo}`)), comp: centavos(form.get(`comp:${codigo}`)) }]).filter(([, v]) => v.eco !== null || v.comp !== null));
       return ir(faltandoPreco(loja.id).length ? '/listas/precos' : '/listas');
     }],
-    ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => {
-      const loja = exigirLoja(req); const l = existe(db.lista(loja.id, id)); const precos = db.precos(loja.id);
-      return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, foto: comFotos(db.fotoDaLista(loja.id, id)), precos, link: urlDaTurma(req, loja, db.listas(loja.id), l), salvo: url.searchParams.has('salvo') }));
+    ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => telaLista(req, exigirLoja(req), id, { salvo: url.searchParams.has('salvo'), copiada: url.searchParams.has('copiada') })],
+    // A lista do 5º ano quase sempre é a do 4º com duas ou três mudanças.
+    ['POST', /^\/listas\/([\w-]+)\/copiar$/, async (req, id) => {
+      const loja = exigirLoja(req); const l = existe(db.lista(loja.id, id)); const [escola, turma] = lerTitulo(await formulario(req)).map((s) => s.replace(/[|#\s]+/g, ' ').trim());
+      const de = (erroDaCopia) => telaLista(req, loja, id, { erroDaCopia, v: { escola, turma } }, 400);
+      if (!escola || !turma) return de('Escreva a escola e a turma nova.');
+      const igual = normal(`${escola}|${turma}`);
+      if (db.listas(loja.id).some((o) => normal(`${o.escola}|${o.turma}`) === igual)) return de(`${turma}, ${escola} já tem lista. Escolha outra turma ou apague a lista antiga.`);
+      return ir(`/listas/${guardarListas(loja, [{ escola, turma, itens: limpar(l.itens) }])}?copiada`);
     }],
     ['POST', /^\/listas\/([\w-]+)$/, async (req, id) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id); const l = existe(db.lista(loja.id, id));
@@ -469,8 +488,8 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['POST', /^\/precos$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id);
       db.guardarPrecos(loja.id, Object.entries(precos).filter(([c]) => form.has(`eco:${c}`))
-        .map(([c, v]) => [c, { nome: v.nome, eco: centavos(form.get(`eco:${c}`)), comp: centavos(form.get(`comp:${c}`)) }])
-        .filter(([c, v]) => v.eco !== precos[c].eco || v.comp !== precos[c].comp));
+        .map(([c, v]) => [c, { nome: v.nome, eco: centavos(form.get(`eco:${c}`)), comp: centavos(form.get(`comp:${c}`)), falta: form.has(`falta:${c}`) }])
+        .filter(([c, v]) => v.eco !== precos[c].eco || v.comp !== precos[c].comp || v.falta !== precos[c].falta));
       return ir('/precos?salvo');
     }],
     ['POST', /^\/precos\/colar$/, async (req) => {

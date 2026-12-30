@@ -23,7 +23,7 @@ for (const f of $$('form[method=post]')) f.addEventListener('submit', (e) => set
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // Página que respondeu a um envio: recarregar abre a página de novo, em vez de repetir o envio.
-history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|foto|lista|pagar|aparencia)$/, '').replace(/^\/loja\/apagar$/, '/loja') + location.search + location.hash);
+history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|copiar|foto|lista|pagar|aparencia)$/, '').replace(/^\/loja\/apagar$/, '/loja') + location.search + location.hash);
 for (const r of $$('[data-ver]')) {
   r.hidden = false;
   r.addEventListener('change', (e) => { $(`#${r.dataset.ver}`).type = e.target.checked ? 'text' : 'password'; });

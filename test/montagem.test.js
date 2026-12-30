@@ -76,7 +76,7 @@ test('cópia dos dados: só para a administração, e abre inteira', async () =>
 
 test('prévia do link no WhatsApp, só com endereço definido e nunca em pedido de família', async () => {
   const a = await subir({ env: { PUBLIC_URL: 'https://loja.exemplo' } }); const ana = await a.loja('ana@loja.com', 'Papel "A" & Cia');
-  const t = await a.visita.texto(`/l/${ana.slug}`); assert.match(t, /og:title" content="Lista de material na Papel &#34;A&#34; &#38; Cia"|og:title" content="Lista de material na Papel &quot;A&quot; &amp; Cia"/); assert.match(t, /https:\/\/loja\.exemplo\/cartao\.png/);
+  const t = await a.visita.texto(`/l/${ana.slug}`); assert.match(t, /og:title" content="Lista de material na Papel &#34;A&#34; &#38; Cia"|og:title" content="Lista de material na Papel &quot;A&quot; &amp; Cia"/); assert.match(t, /https:\/\/loja\.exemplo\/cartao-azul\.png/);
   const { id } = await a.mandar(ana.slug, '1 cola'); assert.doesNotMatch(await a.visita.texto(`/p/${id}`), /og:/);
   const r = await a.visita.get('/cartao.png'); assert.equal(r.headers.get('content-type'), 'image/png'); assert.ok((await r.arrayBuffer()).byteLength < 300_000);
   a.close(); const b = await subir(); assert.doesNotMatch(await b.visita.texto('/'), /og:/); b.close();
