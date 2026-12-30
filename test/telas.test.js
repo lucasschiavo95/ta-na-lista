@@ -90,6 +90,12 @@ test('percurso completo no celular e telas no computador', async () => {
     for (const u of ['/', '/exemplo/', '/entrar', '/painel', `/painel/p/${id}`, '/precos', '/listas', '/listas/precos', '/l/papelaria-girassol', '/l/papelaria-girassol/t/colegio-modelo-4-ano', `/p/${id}`, '/privacidade', '/termos']) { await p.goto(a.base + u); await ver(p, `${tag}${u.replaceAll('/', '-').slice(0, 14)}`); }
     await c.close();
   }
+  // Todas as cores que a loja pode escolher têm contraste, no claro e no escuro.
+  await Promise.all(['light', 'dark'].map(async (colorScheme) => {
+    const c = await navegador.newContext({ viewport: { width: 390, height: 844 }, colorScheme, ...livre }); await c.addCookies(cookies); const p = await abrir(c);
+    for (const cor of ['azul', 'verde', 'petroleo', 'roxo', 'rosa', 'grafite']) { a.db.mudarCor(a.db.lojaPorSlug('papelaria-girassol').id, cor); for (const u of ['/l/papelaria-girassol', `/p/${id}`, '/loja']) { await p.goto(a.base + u); await ver(p, `${colorScheme}-${cor}${u.slice(0, 5).replaceAll('/', '-')}`); } }
+    await c.close();
+  }));
   const adm = await navegador.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: ADMIN, ...livre }); const pa = await abrir(adm); await pa.goto(`${a.base}/admin`); await pa.click('text=Montar uma papelaria nova'); await ver(pa, 'admin');
   assert.deepEqual(erros, []);
   await navegador.close(); a.close();
@@ -111,6 +117,12 @@ test('com a política de segurança ligada, os scripts das páginas funcionam', 
   if (FOTOS) await p.screenshot({ path: `${FOTOS}/s-busca-e-foto.png`, fullPage: true });
   await p.click('.divisoria:visible summary'); await p.click('button:visible:text-is("1º ano")'); await p.waitForSelector('text=Colégio Ágape, 1º ano');
   await p.goto(`${a.base}/l/papelaria-da-ana`); await p.fill('#texto', '1 caderno'); await p.click('text=Continuar'); await p.waitForSelector('text=1 item encontrado');
+  // A loja escolhe a cor e o logotipo, vê a amostra na hora e a família recebe a página nova.
+  { const [nome, valor] = ana.cookie.split('='); await p.context().addCookies([{ name: nome, value: valor, url: a.base }]); }
+  await p.goto(`${a.base}/loja`); await p.check('[value=rosa]'); assert.match(await p.getAttribute('[data-previa]', 'class'), /cor-rosa/);
+  await p.setInputFiles('#logo', { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from('nada') }); await p.waitForSelector('#logo ~ .erro-campo');
+  await p.setInputFiles('#logo', { name: 'a.png', mimeType: 'image/png', buffer: PNG }); await p.waitForSelector('[data-previa] img'); assert.equal(await p.locator('#logo ~ .erro-campo').count(), 0);
+  await p.click('text=Salvar a cara da loja'); await p.waitForSelector('text=Dados salvos'); await p.goto(`${a.base}/l/papelaria-da-ana`); assert.ok(await p.evaluate(() => document.body.matches('.cor-rosa') && document.querySelector('.casa img').naturalWidth > 0));
   assert.deepEqual(erros, []);
   await navegador.close(); a.close();
 });

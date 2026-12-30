@@ -13,6 +13,7 @@ const HORA = 3_600_000;
 const MAX_ARQUIVOS = 4;
 const MAX_ARQUIVO = 5_000_000;
 const MAX_ENVIO = 12_000_000;
+const MAX_LOGO = 1_000_000;
 const MAX_ITENS = 150;
 const MAX_LISTAS = 400;
 const ler = (path) => readFileSync(new URL(`../${path}`, import.meta.url));
@@ -250,6 +251,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
 
     /* Família */
     ['GET', /^\/l\/([\w-]+)$/, (req, slug) => { const loja = existe(db.lojaPorSlug(slug)); return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja) })); }],
+    ['GET', /^\/l\/([\w-]+)\/logo$/, (req, slug) => { const { tipo, bytes } = existe(db.logo(existe(db.lojaPorSlug(slug)).id)); return { status: 200, type: tipo, body: Buffer.from(bytes), headers: { 'cache-control': 'public, max-age=604800' } }; }],
     ['GET', /^\/l\/([\w-]+)\/t\/([\w-]+)$/, (req, slug, turma) => {
       const loja = existe(db.lojaPorSlug(slug)); const listas = db.listas(loja.id); const l = listas.find((x) => linkDaTurma(listas, x) === turma);
       return l ? page(views.umaTurma({ config, loja, l })) : ir(`/l/${slug}`);
@@ -482,7 +484,21 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const loja = exigirLoja(req); const form = await formulario(req);
       const [nome, whatsapp, endereco] = [lerNome(form.get('nome')), lerWhatsapp(form.get('whatsapp')), umaLinha(form.get('endereco')).slice(0, 160)];
       if (!nome || !whatsapp) return page(views.minhaLoja({ config, loja, erro: nome ? 'Confira o WhatsApp: use o DDD e o número.' : 'Escreva o nome da papelaria, com 2 a 60 letras.' }), 400);
-      db.mudarLoja(loja.id, { nome, whatsapp, endereco });
+      db.mudarLoja(loja.id, { nome, whatsapp, endereco, horario: umaLinha(form.get('horario')).slice(0, 120) });
+      return ir('/loja?salvo');
+    }],
+    ['POST', /^\/loja\/aparencia$/, async (req) => {
+      const loja = exigirLoja(req); limite(`aparencia:${loja.id}`, 60); const form = await envio(req);
+      const de = (erro) => page(views.minhaLoja({ config, loja, erro }), 400);
+      const cor = form.get('cor'); const f = form.get('logo');
+      if (!Object.hasOwn(views.CORES, cor)) return de('Escolha uma das cores.');
+      if (f instanceof File && f.size) {
+        const bytes = Buffer.from(await f.arrayBuffer()); const tipo = tipoDeArquivo(bytes);
+        if (!tipo?.startsWith('image/')) return de('Use uma imagem JPG, PNG ou WebP para o logotipo.');
+        if (bytes.length > MAX_LOGO) return de('O logotipo pode ter até 1 MB. Use uma imagem menor.');
+        db.mudarLogo(loja.id, { tipo, bytes });
+      } else if (form.has('sem_logo')) db.mudarLogo(loja.id, null);
+      db.mudarCor(loja.id, cor);
       return ir('/loja?salvo');
     }],
     ['POST', /^\/loja\/apagar$/, async (req) => {

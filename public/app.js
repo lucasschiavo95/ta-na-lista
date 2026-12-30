@@ -23,7 +23,7 @@ for (const f of $$('form[method=post]')) f.addEventListener('submit', (e) => set
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // Página que respondeu a um envio: recarregar abre a página de novo, em vez de repetir o envio.
-history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|foto|lista|pagar)$/, '') + location.search + location.hash);
+history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|foto|lista|pagar|aparencia)$/, '').replace(/^\/loja\/apagar$/, '/loja') + location.search + location.hash);
 for (const r of $$('[data-ver]')) {
   r.hidden = false;
   r.addEventListener('change', (e) => { $(`#${r.dataset.ver}`).type = e.target.checked ? 'text' : 'password'; });
@@ -138,6 +138,28 @@ if (novidade) setInterval(async () => {
     document.title = novidade.dataset.titulo ?? `${orcar ? `(${orcar}) ` : ''}Novidade nos pedidos`;
   } catch { /* tenta na próxima */ }
 }, 15_000);
+
+/* Cara da loja: a amostra muda na hora, e o logotipo é diminuído antes de enviar. */
+const aparencia = $('[data-aparencia]');
+if (aparencia) {
+  const previa = $('[data-previa]', aparencia); const arquivo = $('#logo');
+  aparencia.addEventListener('change', async (e) => {
+    if (e.target.name === 'cor') previa.className = `previa cor-${e.target.value}`;
+    if (e.target.name === 'sem_logo') for (const i of $$('img', previa)) i.hidden = e.target.checked;
+    if (e.target !== arquivo || !arquivo.files[0]) return;
+    try {
+      const img = await createImageBitmap(arquivo.files[0]); const escala = Math.min(1, 512 / Math.max(img.width, img.height));
+      const tela = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(img.width * escala)), height: Math.max(1, Math.round(img.height * escala)) });
+      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+      const blob = await new Promise((ok) => { tela.toBlob(ok, 'image/png'); });
+      const pronto = new DataTransfer(); pronto.items.add(new File([blob], 'logotipo.png', { type: 'image/png' })); arquivo.files = pronto.files;
+      for (const i of $$('img', previa)) i.remove();
+      $('.casa', previa).prepend(Object.assign(new Image(), { className: 'logo', alt: '', src: URL.createObjectURL(blob) }));
+      arquivo.setCustomValidity('');
+    } catch { arquivo.setCustomValidity('Não abrimos esse arquivo. Use uma imagem JPG, PNG ou WebP.'); }
+    avisar(arquivo);
+  });
+}
 
 /* Foto de celular tem vários MB: diminui antes de enviar. */
 const fotos = $('#fotos');

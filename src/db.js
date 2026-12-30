@@ -30,7 +30,11 @@ export function openDb(path) {
       envios integer not null check (envios >= 0), leituras integer not null default 0,
       tokens_entrada integer not null default 0, tokens_saida integer not null default 0,
       pago_ate integer, criado_em integer not null,
-      na_hora integer not null default 0, montagem integer not null default 0
+      na_hora integer not null default 0, montagem integer not null default 0,
+      horario text not null default '', cor text not null default 'azul', logo integer not null default 0
+    );
+    create table if not exists logos (
+      loja_id text primary key references lojas(id) on delete cascade, tipo text not null, bytes blob not null
     );
     create table if not exists sessoes (
       token text primary key, loja_id text not null references lojas(id) on delete cascade,
@@ -65,7 +69,7 @@ export function openDb(path) {
     create index if not exists pagamentos_loja on pagamentos(loja_id);
   `);
   // Bancos criados antes das listas de escolas.
-  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`]]) {
+  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`]]) {
     if (!db.prepare(`select 1 from pragma_table_info(?) where name=?`).get(tabela, coluna)) db.exec(`alter table ${tabela} add column ${coluna} ${tipo}`);
   }
   const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -107,7 +111,15 @@ export function openDb(path) {
     loja: (id) => one('select * from lojas where id=?', id),
     lojaPorEmail: (email) => one('select * from lojas where email=?', email),
     lojaPorSlug: (slug) => one('select * from lojas where slug=?', slug),
-    mudarLoja: (id, { nome, whatsapp, endereco }) => run('update lojas set nome=?, whatsapp=?, endereco=? where id=?', nome, whatsapp, endereco, id),
+    mudarLoja: (id, { nome, whatsapp, endereco, horario = '' }) => run('update lojas set nome=?, whatsapp=?, endereco=?, horario=? where id=?', nome, whatsapp, endereco, horario, id),
+    mudarCor: (id, cor) => run('update lojas set cor=? where id=?', cor, id),
+    /** lojas.logo guarda quando a imagem mudou: entra no endereço dela, e o navegador busca a nova. Sem imagem, vale 0. */
+    mudarLogo: (id, imagem) => transaction(() => {
+      run('delete from logos where loja_id=?', id);
+      if (imagem) run('insert into logos values (?,?,?)', id, imagem.tipo, imagem.bytes);
+      run('update lojas set logo=? where id=?', imagem ? Date.now() : 0, id);
+    }),
+    logo: (id) => one('select tipo, bytes from logos where loja_id=?', id),
     responderNaHora: (id, sim) => run('update lojas set na_hora=? where id=?', sim ? 1 : 0, id),
     apagarLoja: (id) => run('delete from lojas where id=?', id),
     lojas: () => all(`select l.*, (select count(*) from pedidos p where p.loja_id=l.id and p.etapa in (${marcas(DA_LOJA)})) pedidos,

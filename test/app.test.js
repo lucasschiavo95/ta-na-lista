@@ -211,3 +211,25 @@ test('reiniciar no meio de uma leitura libera a nova tentativa e devolve a leitu
   db.gastarLeitura(loja, 15); const id = db.criarPedido(loja, { arquivos: [{ tipo: 'image/png', bytes: PNG }] }); db.close();
   db = openDb(arquivo); assert.equal(db.pedido(id).etapa, 'erro'); assert.equal(db.loja(loja).leituras, 0); assert.equal(db.arquivos(id).length, 1); db.close();
 });
+
+test('cara da loja: logotipo, cor e horário aparecem para a família, e só o que é imagem entra', async () => {
+  const a = await subir(); const ana = await a.loja(); const bia = await a.loja('bia@loja.com', 'Papelaria da Bia');
+  const mandar = (quem, campos, arquivo) => { const f = new FormData(); for (const [k, v] of Object.entries(campos)) f.set(k, v); if (arquivo) f.set('logo', new Blob([arquivo]), 'x'); return quem.post('/loja/aparencia', f); };
+  const pagina = () => a.visita.texto(`/l/${ana.slug}`);
+  assert.match(await pagina(), /cor-azul/); assert.doesNotMatch(await pagina(), /<img class="logo"/); assert.equal((await a.visita.get(`/l/${ana.slug}/logo`)).status, 404);
+  assert.equal((await mandar(ana, { cor: 'roxo' }, PNG)).headers.get('location'), '/loja?salvo');
+  assert.match(await pagina(), /cor-roxo/); const src = (await pagina()).match(/<img class="logo" src="([^"]+)"/)[1];
+  const img = await a.visita.get(src); assert.equal(img.headers.get('content-type'), 'image/png'); assert.equal(img.headers.get('x-content-type-options'), 'nosniff'); assert.deepEqual(Buffer.from(await img.arrayBuffer()), PNG);
+  // Nem script disfarçado de imagem, nem PDF, nem cor inventada, nem arquivo enorme.
+  for (const [campos, arquivo, erro] of [[{ cor: 'azul' }, '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>', /JPG, PNG ou WebP/], [{ cor: 'azul' }, '%PDF-1.4', /JPG, PNG ou WebP/], [{ cor: 'x" onload="1' }, null, /Escolha uma das cores/], [{ cor: 'constructor' }, null, /Escolha uma das cores/], [{ cor: 'azul' }, Buffer.concat([PNG, Buffer.alloc(1_100_000)]), /até 1 MB/]]) {
+    const r = await mandar(ana, campos, arquivo); assert.equal(r.status, 400); assert.match(await r.text(), erro);
+  }
+  assert.match(await pagina(), /cor-roxo/); assert.equal((await mandar(a.visita, { cor: 'azul' })).status, 303); assert.match(await pagina(), /cor-roxo/, 'sem conta, nada muda');
+  assert.match(await a.visita.texto(`/l/${bia.slug}`), /cor-azul/, 'a outra loja continua igual');
+  // Mudar só a cor mantém o logotipo; a caixa tira.
+  await mandar(ana, { cor: 'verde' }); assert.match(await pagina(), /cor-verde[\s\S]*<img class="logo"/); await mandar(ana, { cor: 'verde', sem_logo: '1' }); assert.doesNotMatch(await pagina(), /<img class="logo"/);
+  await ana.post('/loja', { nome: 'Papelaria da Ana', whatsapp: '11955550100', endereco: 'Rua das Flores, 100', horario: 'segunda a sexta, 9h às 18h' });
+  const t = await pagina(); assert.match(t, /Rua das Flores, 100/); assert.match(t, /segunda a sexta, 9h às 18h/); assert.match(t, /google\.com\/maps/);
+  a.db.apagarLoja(ana.id); assert.equal(a.db.logo(ana.id), undefined);
+  a.close();
+});
