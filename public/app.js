@@ -24,10 +24,6 @@ addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // Página que respondeu a um envio: recarregar abre a página de novo, em vez de repetir o envio.
 history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|foto|lista|pagar)$/, '') + location.search + location.hash);
-// O aviso de erro não pode ficar fora da tela nem atrás da barra fixa.
-const aviso = $$('main [role=alert]').find((e) => e.checkVisibility?.() ?? true);
-if (aviso) { aviso.scrollIntoView({ block: 'center' }); $('[autofocus]')?.focus({ preventScroll: true }); }
-
 for (const r of $$('[data-ver]')) {
   r.hidden = false;
   r.addEventListener('change', (e) => { $(`#${r.dataset.ver}`).type = e.target.checked ? 'text' : 'password'; });
@@ -85,6 +81,17 @@ if (rascunho) {
     for (const c of antes ? campos : []) if (c.name in antes) { if (c.type === 'checkbox') c.checked = antes[c.name]; else c.value = antes[c.name]; }
   } catch { /* sem armazenamento, a página funciona igual */ }
   rascunho.addEventListener('input', () => { try { sessionStorage.setItem(chave, JSON.stringify(Object.fromEntries(campos.map((c) => [c.name, c.type === 'checkbox' ? c.checked : c.value])))); } catch { /* idem */ } });
+  // Quem já preencheu o nome nesta aba não preenche de novo na lista do outro filho.
+  const quem = ['familia', 'whatsapp'].map((n) => rascunho.elements[n]);
+  try { const antes = JSON.parse(sessionStorage.getItem('quem')); for (const c of quem) { c.value ||= antes?.[c.name] ?? ''; if (c.type === 'tel') c.dispatchEvent(new Event('input')); } } catch { /* idem */ }
+  rascunho.addEventListener('submit', () => { try { sessionStorage.setItem('quem', JSON.stringify(Object.fromEntries(quem.map((c) => [c.name, c.value])))); } catch { /* idem */ } });
+  // Menos e mais ao lado da quantidade: no celular, é um toque em vez de abrir o teclado.
+  for (const c of $$('input.qtd', rascunho)) {
+    const passo = Object.assign(document.createElement('span'), { className: 'passo' }); c.replaceWith(passo); passo.append(c);
+    const acertar = () => { menos.disabled = Number(c.value) <= Number(c.min); };
+    const botao = (sinal, nome, soma) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: sinal }); b.setAttribute('aria-label', `${nome}: ${c.getAttribute('aria-label')}`); b.addEventListener('click', () => { c.value = Math.min(c.max, Math.max(c.min, (Number(c.value) || 0) + soma)); c.dispatchEvent(new Event('input', { bubbles: true })); }); return b; };
+    const menos = botao('−', 'Diminuir', -1); passo.prepend(menos); passo.append(botao('+', 'Aumentar', 1)); c.addEventListener('input', acertar); acertar();
+  }
   // O botão diz quantos itens vão no pedido, e o número muda a cada item riscado.
   const contar = () => { const q = $$('.item [type=checkbox]:not(:checked)', rascunho).length; $('[data-contar]', rascunho).textContent = q ? `Pedir orçamento de ${q} ${q === 1 ? 'item' : 'itens'}` : 'Pedir orçamento'; };
   contar(); rascunho.addEventListener('change', contar);
@@ -207,6 +214,31 @@ if (montar) {
   somar();
 }
 
+/* Família: voltar à página da loja e achar o próprio pedido. Fica só neste aparelho. */
+const NO_PEDIDO = { lendo: 'Lendo a foto', erro: 'Mandar outra foto', revisando: 'Continuar', orcar: 'Esperando preço', enviado: 'Orçamento pronto', separar: 'Em separação', pronto: 'Pode buscar' };
+const lembradas = (loja) => { try { return JSON.parse(localStorage.getItem(`listas-${loja}`)) ?? []; } catch { return []; } };
+const lembrar = (loja, listas) => { try { if (listas.length) localStorage.setItem(`listas-${loja}`, JSON.stringify(listas.slice(0, 4))); else localStorage.removeItem(`listas-${loja}`); } catch { /* sem armazenamento, a página funciona igual */ } };
+const desta = $('[data-lembrar]');
+if (desta) {
+  const { lembrar: id, loja, nome, etapa } = desta.dataset;
+  lembrar(loja, [...(etapa === 'entregue' ? [] : [{ id, nome }]), ...lembradas(loja).filter((l) => l.id !== id)]);
+}
+const daqui = location.pathname.match(/^\/l\/([\w-]+)$/)?.[1];
+if (daqui) (async () => {
+  const listas = lembradas(daqui); if (!listas.length) return;
+  const achadas = (await Promise.all(listas.map(async (l) => {
+    try { const r = await fetch(`/p/${l.id}/status`); return r.status === 404 ? null : { ...l, etapa: r.ok ? (await r.json()).etapa : '' }; } catch { return { ...l, etapa: '' }; }
+  }))).filter((l) => l && l.etapa !== 'entregue');
+  lembrar(daqui, achadas.map(({ id, nome }) => ({ id, nome }))); if (!achadas.length) return;
+  const cartao = Object.assign(document.createElement('section'), { className: 'folha minhas' }); const ul = Object.assign(document.createElement('ul'), { className: 'pedidos' });
+  cartao.append(Object.assign(document.createElement('h2'), { textContent: achadas.length === 1 ? 'Sua lista' : 'Suas listas' }), ul);
+  for (const l of achadas) {
+    const a = Object.assign(document.createElement('a'), { href: `/p/${l.id}` }); const li = document.createElement('li');
+    a.append(Object.assign(document.createElement('span'), { textContent: l.nome }), Object.assign(document.createElement('strong'), { textContent: NO_PEDIDO[l.etapa] ?? 'Abrir' })); li.append(a); ul.append(li);
+  }
+  $('.topo').after(cartao);
+})();
+
 const busca = $('#busca');
 if (busca) {
   busca.closest('[data-busca]').hidden = false;
@@ -214,3 +246,7 @@ if (busca) {
   busca.addEventListener('input', () => { for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim())); });
   busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 }
+
+// O aviso de erro não pode ficar fora da tela nem atrás da barra fixa. Fica por último, quando a página já tem a altura final.
+const aviso = $$('main [role=alert]').find((e) => e.checkVisibility?.() ?? true);
+if (aviso) { aviso.scrollIntoView({ block: 'center' }); $('[autofocus]')?.focus({ preventScroll: true }); }

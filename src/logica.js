@@ -119,6 +119,9 @@ export const normal = (s) => String(s).toLowerCase().normalize('NFD').replace(/[
 
 /** Produtos que os Procons citam como de uso coletivo (Lei 12.886/2013). É um aviso, não uma decisão. */
 const COLETIVO = /papel (higienico|toalha)|\balcool\b|algodao|copos? (descart|plastic)|(pratos?|talheres|colheres|garfos) (descart|plastic)|descartave|detergente|sabao|sabonete liquido|desinfetante|esponja|material de limpeza|guardanapo|\bgiz (de lousa|escolar|branco|para)|quadro branco|lousa branca|(caneta|pincel|marcador).*(lousa|quadro)|cola quente|\btoner\b|cartucho|tinta (de|para) impressora|grampeador|\bgrampos\b|lencos? umedecidos? coletiv/;
+/** O nome da turma no link que as famílias repassam: "colegio-santa-clara-5-ano". Se duas turmas dariam o mesmo nome, vale o id. */
+const emLink = (l) => (normal(`${l.escola} ${l.turma}`).match(/[a-z0-9]+/g) ?? []).join('-').slice(0, 100);
+export const linkDaTurma = (listas, l) => { const nome = emLink(l); return nome && listas.filter((o) => emLink(o) === nome).length === 1 ? nome : l.id; };
 export const usoColetivo = (texto) => COLETIVO.test(normal(texto));
 
 /** Quem não combina com nada do catálogo fica com um código próprio, para o preço ser lembrado (no singular ou no plural). */

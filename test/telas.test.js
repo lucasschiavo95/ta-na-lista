@@ -16,6 +16,7 @@ test('percurso completo no celular e telas no computador', async () => {
     await p.addScriptTag({ content: axe.source });
     const r = await p.evaluate(() => axe.run()); // eslint-disable-line no-undef
     assert.deepEqual(r.violations.map((v) => `${nome}: ${v.id} ${v.nodes[0].html.slice(0, 160)} ${v.nodes[0].failureSummary.slice(0, 160)}`), []);
+    assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => e.checkVisibility() && !e.closest('.so-leitor, svg') && [...e.childNodes].some((c) => { if (c.nodeType !== 3 || !c.data.trim()) return false; const r = document.createRange(); r.selectNodeContents(c); return r.getBoundingClientRect().right > Math.min(document.documentElement.clientWidth, e.closest('.resumo, .folha, .etiqueta')?.getBoundingClientRect().right ?? Infinity) + 1; })).map((e) => e.textContent.slice(0, 40))), [], `${nome}: texto cortado na lateral`);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${nome} passa da largura`);
     assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll('.folha .soma')].filter((s) => s.getClientRects().length && s.lastElementChild.getBoundingClientRect().right > s.getBoundingClientRect().right + 1).map((s) => s.textContent)), [], `${nome}: valor fora da margem`);
     if (FOTOS) { await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: `${FOTOS}/s-${nome}.png` }); }
@@ -72,7 +73,8 @@ test('percurso completo no celular e telas no computador', async () => {
   await a.pedir('papelaria-girassol', '2 cadernos universitários 96 folhas\n1 tesoura\n1 globo terrestre'); await loja.goto(`${a.base}/painel`); await loja.click('.fichas a'); await loja.click('text=Guardar como lista de escola'); await loja.fill('#escola', 'Colégio Modelo'); await loja.fill('#turma', '4º ano'); await loja.click('button:has-text("Guardar lista")');
   await loja.waitForSelector('text=1 item está sem preço'); await ver(loja, 'lista'); await loja.fill('[name=eco2]', '59,90'); await loja.click('text=Salvar lista'); await loja.waitForSelector('text=Todos os itens têm preço');
   await loja.click('text=Voltar às listas'); await loja.check('[name=na_hora]'); await loja.click('.chave ~ button'); await ver(loja, 'listas'); assert.ok(await loja.isChecked('[name=na_hora]'));
-  await familia.goto(`${a.base}/l/papelaria-girassol`); await ver(familia, 'escolher-escola'); await familia.click('button:text-is("4º ano")'); await familia.waitForSelector('text=Colégio Modelo, 4º ano');
+  await familia.goto(`${a.base}/l/papelaria-girassol`); await familia.waitForSelector('.minhas:has-text("Pode buscar")'); await ver(familia, 'escolher-escola');
+  await familia.goto(`${a.base}/l/papelaria-girassol/t/colegio-modelo-4-ano`); await ver(familia, 'turma'); await familia.click('text=Começar a minha lista'); await familia.waitForSelector('text=Colégio Modelo, 4º ano');
   await familia.fill('#familia', 'Dora'); await familia.fill('#whatsapp', '11955550103'); await familia.click('text=Pedir orçamento'); await familia.waitForSelector('text=Seu orçamento ficou pronto'); assert.match(await familia.textContent('[data-total]'), /92,60/); await ver(familia, 'na-hora');
   // A papelaria cadastra outra turma por foto, confere com a imagem do lado e completa os preços de uma vez.
   await loja.goto(`${a.base}/listas`); await loja.click('text=Cadastrar uma lista'); await loja.fill('#escola', 'Colégio Modelo'); await loja.fill('#turma', '5º ano'); await loja.setInputFiles('#fotos', { name: 'lista.png', mimeType: 'image/png', buffer: PNG }); await loja.click('button:text-is("Cadastrar lista")');
@@ -85,7 +87,7 @@ test('percurso completo no celular e telas no computador', async () => {
   const { id } = await a.mandar('papelaria-girassol', '1 caderno'); await a.visita.post(`/p/${id}/pedir`, { familia: 'Bruno', whatsapp: '11955550102' });
   for (const [ctx, tag] of [[{ viewport: { width: 320, height: 640 } }, 'estreito'], [{ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' }, 'escuro']]) {
     const c = await navegador.newContext({ ...ctx, ...livre }); await c.addCookies(cookies); const p = await abrir(c);
-    for (const u of ['/', '/exemplo/', '/entrar', '/painel', `/painel/p/${id}`, '/precos', '/listas', '/listas/precos', '/l/papelaria-girassol', `/p/${id}`, '/privacidade', '/termos']) { await p.goto(a.base + u); await ver(p, `${tag}${u.replaceAll('/', '-').slice(0, 14)}`); }
+    for (const u of ['/', '/exemplo/', '/entrar', '/painel', `/painel/p/${id}`, '/precos', '/listas', '/listas/precos', '/l/papelaria-girassol', '/l/papelaria-girassol/t/colegio-modelo-4-ano', `/p/${id}`, '/privacidade', '/termos']) { await p.goto(a.base + u); await ver(p, `${tag}${u.replaceAll('/', '-').slice(0, 14)}`); }
     await c.close();
   }
   const adm = await navegador.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: ADMIN, ...livre }); const pa = await abrir(adm); await pa.goto(`${a.base}/admin`); await pa.click('text=Montar uma papelaria nova'); await ver(pa, 'admin');
@@ -122,6 +124,8 @@ test('tropeços de quem usa no celular', async () => {
   await p.fill('#texto', '2 cadernos, 1 estojo, 4 lápis, 1 borracha, 1 tesoura, 2 colas, 1 régua, 1 apontador, 1 agenda e 1 atlas'); await p.click('text=Continuar'); await p.waitForSelector('text=10 itens encontrados');
   // Foi ao WhatsApp e voltou: o que estava riscado continua riscado.
   await p.check('#tenho3'); await p.fill('#familia', 'Carla'); await p.reload(); assert.ok(await p.isChecked('#tenho3')); assert.equal(await p.inputValue('#familia'), 'Carla');
+  // Menos e mais mudam a quantidade, que também fica guardada.
+  await p.click('[aria-label^="Aumentar"] >> nth=1'); assert.equal(await p.inputValue('[name=qtd1]'), '2'); await p.reload(); assert.equal(await p.inputValue('[name=qtd1]'), '2'); await p.click('[aria-label^="Diminuir"] >> nth=1'); assert.ok(await p.locator('[aria-label^="Diminuir"]').nth(1).isDisabled());
   // Incluir e recarregar não repete o item.
   await p.fill('#extra', '1 flauta doce'); await p.click('text=Incluir'); await p.waitForSelector('text=11 itens encontrados'); await p.reload(); assert.equal(await p.locator('.item').count(), 11);
   assert.ok(await p.isChecked('#tenho3')); assert.equal(await p.inputValue('#familia'), 'Carla');
@@ -145,6 +149,13 @@ test('tropeços de quem usa no celular', async () => {
       for (const e of document.querySelectorAll('a.botao, button, input:not([type=hidden]), summary, nav a')) { const r = e.getBoundingClientRect(); if (visivel(e) && r.width > 1 && (r.width < 24 || r.height < 24)) ruins.push(`alvo: ${e.outerHTML.slice(0, 60)}`); }
       return ruins; }), [], pagina);
   }
+  await p.goto(`${a.base}/painel/p/${id}`);
+  // Quem volta à página da loja acha o próprio pedido, e quem faz a lista do outro filho não escreve o nome de novo.
+  await p.goto(`${a.base}/l/${ana.slug}`); await p.click('.minhas a'); await p.waitForURL(`**/p/${id}`); await p.goto(`${a.base}/l/${ana.slug}`); await p.fill('#texto', '1 caderno'); await p.click('text=Continuar >> nth=-1'); await p.waitForSelector('text=1 item encontrado');
+  assert.equal(await p.inputValue('#familia'), 'Carla'); assert.equal(await p.inputValue('#whatsapp'), '(11) 99999-1234');
+  a.db.apagarPedido(p.url().split('/').at(-1)); await p.goto(`${a.base}/l/${ana.slug}`); await p.waitForSelector('.minhas'); assert.equal(await p.locator('.minhas a').count(), 1, 'lista apagada some');
+  for (const nome of ['Bia', 'Caio', 'Davi', 'Enzo', 'Flávia', 'Gil', 'Hugo']) await a.pedir(ana.slug, '1 caderno', { familia: nome });
+  await p.goto(`${a.base}/painel`); await p.fill('#busca', 'flavia'); assert.equal(await p.locator('.fichas li:visible').count(), 1);
   await p.goto(`${a.base}/painel/p/${id}`);
   // A papelaria reabriu o orçamento enquanto a família confirmava.
   a.db.mudar(id, ['orcar'], (q) => { q.itens.forEach((i) => { i.eco = 100; }); }); a.db.enviar(id, true); await p.goto(`${a.base}/p/${id}`); a.db.mudar(id, ['enviado'], (q) => { q.etapa = 'orcar'; });

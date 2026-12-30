@@ -5,7 +5,7 @@ import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, pago } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, lerListas, lerTabela, lerTexto, temMaterial, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
+import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, orcaveis, precificar, semPreco } from './logica.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -190,7 +190,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   }
 
   /* ----- Pedido ----- */
-  const telaFamilia = (req, p, extra = {}, status = 200) => page(views.pedidoDaFamilia({ config, p, loja: db.loja(p.loja_id), link: `${base(req)}/p/${p.id}`, ...extra }), status);
+  const urlDaTurma = (req, loja, listas, l) => `${base(req)}/l/${loja.slug}/t/${linkDaTurma(listas, l)}`;
+  /** Pedido feito a partir da lista de uma escola: a família pode repassar o link da turma. */
+  const turmaDoPedido = (req, loja, p) => { const listas = p.origem ? db.listas(loja.id) : []; const l = listas.find((x) => `${x.escola}, ${x.turma}` === p.origem); return l && { nome: `${l.turma}, ${l.escola}`, link: urlDaTurma(req, loja, listas, l) }; };
+  const telaFamilia = (req, p, extra = {}, status = 200) => { const loja = db.loja(p.loja_id); return page(views.pedidoDaFamilia({ config, p, loja, link: `${base(req)}/p/${p.id}`, turma: turmaDoPedido(req, loja, p), ...extra }), status); };
   function telaLoja(req, loja, p, erro, status = 200) {
     const precos = db.precos(loja.id);
     return page(views.pedidoDaLoja({ config, loja, p, precos, arquivos: db.arquivos(p.id), link: `${base(req)}/p/${p.id}`, erro }), status);
@@ -247,6 +250,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
 
     /* Família */
     ['GET', /^\/l\/([\w-]+)$/, (req, slug) => { const loja = existe(db.lojaPorSlug(slug)); return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja) })); }],
+    ['GET', /^\/l\/([\w-]+)\/t\/([\w-]+)$/, (req, slug, turma) => {
+      const loja = existe(db.lojaPorSlug(slug)); const listas = db.listas(loja.id); const l = listas.find((x) => linkDaTurma(listas, x) === turma);
+      return l ? page(views.umaTurma({ config, loja, l })) : ir(`/l/${slug}`);
+    }],
     ['POST', /^\/l\/([\w-]+)\/lista$/, async (req, slug) => {
       const loja = existe(db.lojaPorSlug(slug)); limite(`lista:${ip(req)}`, 60);
       const l = db.lista(loja.id, (await formulario(req)).get('lista') ?? '');
@@ -441,7 +448,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => {
       const loja = exigirLoja(req); const l = existe(db.lista(loja.id, id)); const precos = db.precos(loja.id);
-      return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, foto: comFotos(db.fotoDaLista(loja.id, id)), precos, salvo: url.searchParams.has('salvo') }));
+      return page(views.umaLista({ config, loja, l: { ...l, itens: precificar(l.itens, precos) }, foto: comFotos(db.fotoDaLista(loja.id, id)), precos, link: urlDaTurma(req, loja, db.listas(loja.id), l), salvo: url.searchParams.has('salvo') }));
     }],
     ['POST', /^\/listas\/([\w-]+)$/, async (req, id) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id); const l = existe(db.lista(loja.id, id));

@@ -102,3 +102,32 @@ test('o endereço de quem acessa vem só do cabeçalho escolhido', () => {
   const de = (v) => loadConfig({ TRUST_PROXY: v }).trustProxy;
   assert.deepEqual([de('0'), de(undefined), de('1'), de('x-real-ip'), de('qualquer')], ['', '', 'x-forwarded-for', 'x-real-ip', '']);
 });
+
+test('link da turma: abre direto na lista, circula pela família e não mostra o pedido de ninguém', async () => {
+  const a = await subir(); const ana = await a.loja();
+  await ana.post('/listas', { varias: `${VARIAS}# Escola B | 1 ano!\n1 lupa\n# Escola B | 2º ano\n1 cola\n` });
+  const link = `/l/${ana.slug}/t/colegio-a-4-ano`; const pagina = await a.visita.texto(link);
+  assert.match(pagina, /4º ano, Colégio A/); assert.match(pagina, /Tesoura sem ponta/); assert.equal(a.db.pedidos(ana.id).length, 0, 'abrir o link não cria pedido');
+  // Quem recebe o link vê a prévia no WhatsApp sem gastar nada, e link de turma que saiu leva à escolha da escola.
+  assert.equal((await a.visita.get(`/l/${ana.slug}/t/nao-existe`)).headers.get('location'), `/l/${ana.slug}`); assert.equal((await a.visita.get('/l/nao-existe/t/x')).status, 404);
+  // Duas turmas que dariam o mesmo link: cada uma abre a sua.
+  const iguais = a.db.listas(ana.id).filter((l) => l.escola === 'Escola B' && l.turma.startsWith('1')); assert.equal(iguais.length, 2);
+  for (const l of iguais) { const da = await a.visita.texto(`/l/${ana.slug}/t/${l.id}`); assert.ok(da.includes(`value="${l.id}"`)); assert.ok((await ana.texto(`/listas/${l.id}`)).includes(`/t/${l.id}`)); }
+  const id = await escolher(a, ana.slug, '4º ano'); await a.visita.post(`/p/${id}/pedir`, FAMILIA);
+  const espera = await a.visita.texto(`/p/${id}`); const enviado = decodeURIComponent(espera.match(/wa\.me\/\?text=([^"]+)"/)[1]);
+  assert.ok(enviado.includes(link)); assert.ok(!enviado.includes(id)); assert.doesNotMatch(enviado, /Carla/);
+  // Lista digitada não é de turma nenhuma: não há o que repassar.
+  assert.doesNotMatch(await a.visita.texto(`/p/${await a.pedir(ana.slug, '1 caderno')}`), /Ajude a turma/);
+  a.close();
+});
+
+test('resumo do painel: conta o que foi enviado e soma só o que a família confirmou', async () => {
+  const a = await subir(); const ana = await a.loja();
+  assert.doesNotMatch(await ana.texto('/painel'), /Viraram pedido/);
+  const [x, y] = [await a.pedir(ana.slug, '2 cadernos'), await a.pedir(ana.slug, '1 caderno')];
+  for (const id of [x, y]) { a.db.mudar(id, ['orcar'], (p) => { p.itens.forEach((i) => { i.eco = 1000; i.comp = 1500; }); }); a.db.enviar(id); }
+  await a.visita.post(`/p/${x}/confirmar`, { versao: a.db.pedido(x).enviado_em, opcao0: 'comp' });
+  const t = (await ana.texto('/painel')).replace(/\s/g, ' ');
+  assert.match(t, /Enviados<\/dt><dd>2</); assert.match(t, /Viraram pedido<\/dt><dd>1</); assert.match(t, /Soma<\/dt><dd>R\$ 30,00</);
+  a.close();
+});
