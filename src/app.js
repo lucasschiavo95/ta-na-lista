@@ -60,6 +60,7 @@ const SEGURANCA = {
 class HttpError extends Error {
   constructor(status, titulo, texto) { super(titulo); Object.assign(this, { status, titulo, texto }); }
 }
+const OUTRA_REDE = 'Chegaram muitas listas desta mesma rede na última hora. Troque o Wi-Fi pela internet do celular e mande de novo, ou espere um pouco.';
 const naoAchei = () => new HttpError(404, 'Página não encontrada', 'O link pode estar errado, ou o pedido pode já ter sido apagado.');
 
 export function createLimitador(agora = Date.now) {
@@ -113,7 +114,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   const seguro = config.publicUrl.startsWith('https:');
 
   const ip = (req) => (config.trustProxy && req.headers[config.trustProxy]?.split(',').at(-1).trim()) || req.socket.remoteAddress;
-  const limite = (chave, max) => { if (!limitador.pode(chave, max)) throw new HttpError(429, 'Muitas tentativas', 'Espere uma hora e tente de novo.'); };
+  const limite = (chave, max, dica = 'Espere uma hora e tente de novo.') => { if (!limitador.pode(chave, max)) throw new HttpError(429, 'Muitas tentativas', dica); };
   const existe = (v) => { if (!v) throw naoAchei(); return v; };
   const page = (body, status = 200, headers) => ({ status, type: 'text/html; charset=utf-8', body, headers });
   const json = (v) => ({ status: 200, type: 'application/json', body: JSON.stringify(v) });
@@ -351,7 +352,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return l ? page(views.umaTurma({ config, loja, l })) : ir(`/l/${slug}`);
     }],
     ['POST', /^\/l\/([\w-]+)\/lista$/, async (req, slug) => {
-      const loja = existe(db.lojaPorSlug(slug)); limite(`lista:${ip(req)}`, 60);
+      const loja = existe(db.lojaPorSlug(slug)); limite(`turma:${ip(req)}`, 300, OUTRA_REDE); // escolher uma lista pronta não custa nada, e muitas famílias saem pelo mesmo endereço
       const l = db.lista(loja.id, (await formulario(req)).get('lista') ?? '');
       if (!l) return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja), erro: 'Escolha a escola e a turma.' }), 400);
       return ir(`/p/${db.criarPedido(loja.id, { itens: l.itens, origem: `${l.escola}, ${l.turma}` })}`);
@@ -359,7 +360,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['POST', /^\/l\/([\w-]+)$/, async (req, slug) => {
       const loja = existe(db.lojaPorSlug(slug));
       // Muitas famílias dividem o mesmo IP na rede do celular e no Wi-Fi da loja.
-      limite(`lista:${ip(req)}`, 60);
+      limite(`lista:${ip(req)}`, 60, OUTRA_REDE);
       const form = await envio(req);
       const de = (erro) => page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(db.loja(loja.id)), erro, texto: String(form.get('texto') ?? '').slice(0, 6000) }), 400);
       const { erro, id } = await receberLista(form, loja);
@@ -509,12 +510,16 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['POST', /^\/painel\/p\/([\w-]+)\/separar$/, async (req, id) => {
       const { loja } = meuPedido(req, id); const form = await formulario(req); const pronto = form.get('acao') === 'pronto';
       let falta = 0;
+      // Duas pessoas podem separar o mesmo pedido. A tela diz como o recebeu, e só vale o que mudou nela: o resto fica como está agora.
+      const antes = form.has('antes') ? new Set(form.get('antes').split(',')) : null;
       const p = db.mudar(id, ['separar'], (q) => {
-        q.itens.forEach((i, x) => { i.separado = form.has(`sep${x}`); });
+        let mexeu = false;
+        q.itens.forEach((i, x) => { const feito = form.has(`sep${x}`); if (feito === Boolean(i.separado) || (antes && feito === antes.has(String(x)))) return; i.separado = feito; mexeu = true; });
         falta = orcaveis(q).filter((i) => !i.separado).length;
+        if (!mexeu && !pronto) return false;
         if (pronto && !falta) Object.assign(q, { etapa: 'pronto', mudou_em: q.avisado_em ? null : q.mudou_em, avisado_em: null });
       });
-      if ((req.headers.accept ?? '').includes('application/json')) return json({ salvo: Boolean(p) });
+      if ((req.headers.accept ?? '').includes('application/json')) { const q = db.pedido(id); return json({ salvo: q.etapa === 'separar', mudou: String(q.mudou_em ?? ''), separados: views.separados(q) }); }
       if (p && pronto && falta) return telaLoja(req, loja, p, `Falta marcar ${falta === 1 ? '1 item' : `${falta} itens`}. Se acabou na loja, toque em “Ajustar o pedido”.`, 400);
       return ir(pronto ? `/painel/p/${id}` : '/painel');
     }],

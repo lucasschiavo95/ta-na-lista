@@ -115,18 +115,32 @@ if (rascunho) {
 const separar = $('[data-separar]');
 if (separar) {
   const [salvo, guardar] = [$('[data-salvo]'), $('button[value=salvar]', separar)];
-  let fila = Promise.resolve();
-  const salvar = async () => {
-    const dados = new URLSearchParams(new FormData(separar)); dados.set('acao', 'salvar');
+  let fila = Promise.resolve(); const caixas = $$('input[type=checkbox]', separar); const contar = () => { $('[data-feitos]').textContent = caixas.filter((c) => c.checked).length; };
+  const salvar = async (soOlhar) => {
+    const dados = new URLSearchParams(new FormData(separar)); dados.set('acao', 'salvar'); const enviado = caixas.map((c) => c.checked);
     let ok = false;
     try {
       const r = await fetch(separar.getAttribute('action'), { method: 'POST', body: dados, headers: { accept: 'application/json' }, redirect: 'manual', keepalive: true });
-      ok = r.ok && (await r.json()).salvo;
+      const agora = r.ok && await r.json(); ok = Boolean(agora && agora.salvo);
+      // Outra pessoa terminou, cancelou ou ajustou este pedido: a folha desta tela não vale mais.
+      if (agora && (!ok || agora.mudou !== separar.dataset.mudou)) return location.reload();
+      // Traz o que foi separado em outra tela, sem mexer no que a pessoa tocou enquanto isto salvava.
+      if (ok) { caixas.forEach((c, k) => { if (c.checked === enviado[k]) c.checked = agora.separados.includes(Number(c.name.slice(3))); }); $('[name=antes]', separar).value = agora.separados.join(','); contar(); }
     } catch { /* sem internet: o botão Salvar continua na tela */ }
+    if (soOlhar) return;
     salvo.textContent = ok ? 'Salvo.' : 'Não salvou. Toque em Salvar.'; guardar.hidden = ok;
   };
-  separar.addEventListener('change', () => { $('[data-feitos]').textContent = $$('input:checked', separar).length; fila = fila.then(salvar); });
+  separar.addEventListener('change', () => { contar(); fila = fila.then(() => salvar()); });
+  const olhar = () => { if (document.visibilityState === 'visible') fila = fila.then(() => salvar(true)); };
+  setInterval(olhar, 10_000); document.addEventListener('visibilitychange', olhar);
 }
+
+/* Preços: vai só o produto em que a pessoa mexeu. Outra tela aberta há mais tempo não desfaz o preço novo. */
+for (const f of $$('form[action="/precos"],form[action="/precos/marcas"]')) f.addEventListener('formdata', (e) => {
+  const codigo = (c) => c.name.slice(c.name.indexOf(':') + 1); const campos = [...f.elements].filter((c) => c.name?.includes(':'));
+  const mexidos = new Set(campos.filter((c) => (c.type === 'checkbox' ? c.checked !== c.defaultChecked : c.value !== c.defaultValue)).map(codigo));
+  for (const c of campos) if (!mexidos.has(codigo(c))) e.formData.delete(c.name);
+});
 
 /* A conversa do WhatsApp abriu: anota para a equipe não avisar duas vezes. Só diz que abriu; quem envia é a pessoa. */
 const avisado = $('[data-avisado]');
@@ -401,7 +415,11 @@ function ligarBusca(texto = '') {
   const busca = $('#busca'); if (!busca) return;
   busca.closest('[data-busca]').hidden = false;
   const liso = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  busca.addEventListener('input', () => { if (busca.value.trim()) for (const d of $$('.antigos')) d.open = true; for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim())); });
+  let fechados = null;
+  busca.addEventListener('input', () => {
+    if (busca.value.trim()) { fechados ??= $$('.antigos:not([open])'); for (const d of $$('.antigos')) d.open = true; } else { for (const d of fechados ?? []) d.open = false; fechados = null; }
+    for (const d of $$('[data-nome]')) d.hidden = !liso(d.dataset.nome).includes(liso(busca.value.trim()));
+  });
   busca.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
   if (texto) { busca.value = texto; busca.dispatchEvent(new Event('input')); }
 }
