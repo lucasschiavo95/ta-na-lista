@@ -409,6 +409,8 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         if (views.vencido(q)) return false;
         fechar(q, form);
       });
+      // O pai confirmou no celular dele, e a mãe escolheu outra coisa no dela. Sem o aviso, ela sairia achando que valeu a sua.
+      if (!p && ['separar', 'pronto', 'entregue'].includes(antes.etapa) && orcaveis(antes).some((i) => { const o = form.get(`opcao${antes.itens.indexOf(i)}`); return o && o !== (i.opcao ?? 'eco'); })) erro = 'Este pedido já tinha sido confirmado, com o total abaixo. A escolha que você fez agora não entrou. Para trocar, fale com a papelaria.';
       return !p && erro ? telaFamilia(req, db.pedido(id), { erro }, 409) : ir(`/p/${id}`);
     }],
     ['POST', /^\/p\/([\w-]+)\/renovar$/, (req, id) => {

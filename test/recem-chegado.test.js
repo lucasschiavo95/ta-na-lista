@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { lerTexto } from '../src/logica.js';
 import { subir } from './_apoio.mjs';
 
 const precificar = async (a, ana) => { await ana.post('/listas', { varias: '# Colégio A | 4º ano\n1 tesoura\n1 mochila' }); const l = a.db.listas(ana.id)[0]; await ana.post('/precos', Object.fromEntries(l.itens.flatMap((i) => [[`eco:${i.codigo}`, '10'], [`comp:${i.codigo}`, '20']]))); return l; };
@@ -79,4 +80,25 @@ test('na tela: o preço errado é avisado ao lado, o e-mail sem final também, e
     await ana.post('/listas/na-hora', { na_hora: '1' }); const f = await (await navegador.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await f.goto(`${a.base}/l/${ana.slug}`); await f.click('button:has-text("3º ano")'); await f.locator('text=Pedir orçamento de 2 itens').waitFor(); await f.locator('text=Com item a mais, a papelaria confere').waitFor();
     await f.goto(`${a.base}/criar-conta`); await f.fill('[name=email]', 'neide@gmail'); await f.fill('[name=nome]', 'Neide'); await f.locator('.erro-campo', { hasText: 'Faltou o final' }).waitFor(); await f.fill('[name=email]', 'neide@gmail.con'); await f.locator('.erro-campo', { hasText: 'gmail.con' }).waitFor(); await f.fill('[name=email]', 'neide@loja.com.br'); assert.equal(await f.locator('.erro-campo').count(), 0);
   } finally { await navegador.close(); a.close(); }
+});
+
+test('duas pessoas com o mesmo link: quem confirma depois fica sabendo que a escolha não entrou', async () => {
+  const a = await subir({ payments: null, leitor: null }); const ana = await a.loja(); await ana.post('/precos', { 'eco:estojo': '10', 'comp:estojo': '30' }); const id = await a.pedir(ana.slug, '1 estojo'); await ana.post(`/painel/p/${id}/enviar`, { eco0: '10', comp0: '30', acao: 'enviar' }); const versao = a.db.pedido(id).enviado_em;
+  assert.equal((await a.visita.post(`/p/${id}/confirmar`, { versao, opcao0: 'eco' })).status, 303); assert.equal((await a.visita.post(`/p/${id}/confirmar`, { versao, opcao0: 'eco' })).status, 303, 'toque repetido não assusta');
+  const r = await a.visita.post(`/p/${id}/confirmar`, { versao, opcao0: 'comp' }); assert.equal(r.status, 409); const html = await r.text(); assert.match(html, /A escolha que você fez agora não entrou/); assert.match(html, /10,00/); assert.equal(a.db.pedido(id).itens[0].opcao, 'eco'); a.close();
+});
+
+test('Enter no WhatsApp pede o orçamento, e na quantidade só termina de digitar', async () => {
+  const a = await subir({ payments: null, leitor: null }); const ana = await a.loja(); const { id } = await a.mandar(ana.slug, '2 cadernos\n1 estojo'); const b = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {});
+  for (const javaScriptEnabled of [true, false]) {
+    const outro = javaScriptEnabled ? id : (await a.mandar(ana.slug, '2 cadernos\n1 estojo')).id; const p = await (await b.newContext({ javaScriptEnabled })).newPage(); p.setDefaultTimeout(5000); await p.goto(`${a.base}/p/${outro}`); await p.fill('#familia', 'Cláudio'); await p.fill('#whatsapp', '11 95555-0155');
+    if (javaScriptEnabled) { await p.locator('input.qtd').first().fill('3'); await p.keyboard.press('Enter'); await p.waitForTimeout(200); assert.equal(a.db.pedido(outro).etapa, 'revisando'); }
+    await p.focus('#whatsapp'); await p.keyboard.press('Enter'); await p.getByText('Recebemos, Cláudio').waitFor(); assert.equal(a.db.pedido(outro).itens[0].qtd, javaScriptEnabled ? 3 : 2);
+  }
+  await b.close(); a.close();
+});
+
+test('"lápis de cor (24)" é uma caixa de 24 cores, e o painel lembra quem falta avisar', async () => {
+  const de = (t) => lerTexto(t).map((i) => [i.qtd, i.codigo]); assert.deepEqual(de('lapis de cor (24)\ngiz de cera - 12\ncaneta azul (2)\n3 lápis de cor (24)\nlápis preto (12)'), [[1, 'lapis-cor-24'], [1, 'giz-cera-12'], [2, 'caneta-azul'], [3, 'lapis-cor-24'], [12, 'lapis-preto']]);
+  const a = await subir({ payments: null, leitor: null }); const ana = await a.loja(); const id = await a.pedir(ana.slug, '1 estojo'); await ana.post(`/painel/p/${id}/enviar`, { eco0: '10', acao: 'enviar' }); assert.match(await ana.texto('/painel'), /<h1>1 família para avisar/); await ana.post(`/painel/p/${id}/avisei`, {}, { accept: 'application/json' }); assert.match(await ana.texto('/painel'), /<h1>Tudo orçado/); a.close();
 });

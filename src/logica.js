@@ -201,6 +201,7 @@ const TITULO = /^(lista|material|materiais|escola|colegio|ano letivo|turma|serie
 
 const limitar = (n) => Math.min(999, Math.max(1, Math.round(Number(n)) || 1));
 
+const EM_CORES = /lapis (de )?cor|giz (de )?cera|gizao|hidrogr|hidroc|canetinha|guache|massinha|massa.*model|aquarela|pastel/;
 export function lerLinha(linha) {
   let resto = semEnfeite(String(linha)).replace(/\bc\/\s*/gi, 'com ');
   const extenso = normal(resto).match(/^([a-z]+) (?=[a-z])/)?.[1];
@@ -215,7 +216,9 @@ export function lerLinha(linha) {
     resto = resto.slice(achou[0].length).trim();
   } else {
     const fim = resto.match(/[\s\-–(:x]+(\d{1,2})\s*(un(id(ade)?s?)?\.?)?\)?$/i);
-    if (fim && /[-–(:x]|un/i.test(fim[0])) { qtd = Number(fim[1]); resto = resto.slice(0, fim.index).trim(); }
+    // "Lápis de cor (24)" é uma caixa de 24 cores, e não 24 caixas.
+    if (fim && !/x|un/i.test(fim[0]) && /^(12|18|24|36|48)$/.test(fim[1]) && EM_CORES.test(normal(resto))) resto = `${resto.slice(0, fim.index)} ${fim[1]} cores`;
+    else if (fim && /[-–(:x]|un/i.test(fim[0])) { qtd = Number(fim[1]); resto = resto.slice(0, fim.index).trim(); }
   }
   const semUnidade = normal(resto).match(UNIDADES);
   const nome = semUnidade && resto.length > semUnidade[0].length + 2 ? resto.slice(semUnidade[0].length).trim() : resto;

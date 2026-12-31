@@ -20,6 +20,8 @@ for (const f of $$('form[method=post]')) f.addEventListener('submit', (e) => set
   for (const b of $$('button:not([type=button])', f)) b.disabled = true;
   if (f.dataset.enviando) e.submitter.textContent = f.dataset.enviando;
 }));
+// Enter na quantidade termina de digitar o número. O pedido só vai pelo nome, pelo WhatsApp ou pelo botão.
+for (const f of $$('[data-rascunho]')) f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input[type=number]')) { e.preventDefault(); e.target.blur(); } });
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // Página que respondeu a um envio: recarregar abre a página de novo, em vez de repetir o envio.
@@ -159,7 +161,7 @@ if (espera) {
       const r = await fetch(espera.dataset.aguardar);
       if (r.status === 404 || (r.ok && mudou(await r.json()))) return location.reload();
     } catch { /* sem internet: tenta de novo */ }
-    clearTimeout(relogio); relogio = setTimeout(olhar, { orcar: 15_000, separar: 60_000, pronto: 60_000 }[espera.dataset.etapa] ?? 2500);
+    clearTimeout(relogio); relogio = setTimeout(olhar, { orcar: 15_000, enviado: 60_000, separar: 60_000, pronto: 60_000 }[espera.dataset.etapa] ?? 2500);
   };
   relogio = setTimeout(olhar, 1500);
   // Voltou do WhatsApp ou desbloqueou o celular: confere na hora, sem esperar o relógio.
