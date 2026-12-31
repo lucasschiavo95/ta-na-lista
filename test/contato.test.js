@@ -55,3 +55,7 @@ test('a promessa de devolução da página inicial é a mesma dos termos', async
   assert.match(await s.visita.texto('/termos'), /desistir em até 7 dias após o pagamento e receber o valor de volta/);
   assert.ok(readFileSync(new URL('../.env.example', import.meta.url), 'utf8').includes('CONTACT_WHATSAPP='));
 });
+
+test('a página inicial diz em quanto tempo a primeira lista fica pronta, e quando o prazo começa', async () => {
+  const a = await subir({ payments: null, leitor: null }); const html = await a.visita.texto('/'); assert.match(html, /Primeira lista pronta em até 2 dias<\/strong> depois que você manda a lista e os preços/); assert.equal(html.match(/em até \d+ dias?/g).every((x) => x === 'em até 2 dias'), true); a.close();
+});
