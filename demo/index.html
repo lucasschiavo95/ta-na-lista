@@ -14,7 +14,7 @@
 html:has(.fixo){scroll-padding-bottom:140px}
 body{overflow-x:clip}
 h1{font-size:1rem}.topo h2{font-size:clamp(30px,4.4vw,42px);line-height:1.06;letter-spacing:-.02em;text-wrap:balance}
-.barra p{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:14px;color:var(--suave)}.barra .fino{color:inherit}
+body{--borda:max(16px,3vw,calc(25% - 280px))}@media(max-width:819px){body{--borda:max(16px,3vw,calc(50% - 280px))}}.barra p{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:14px;color:var(--suave)}.barra .fino{color:inherit}
 .troca{display:none}
 main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .banda{overflow:clip;padding:0 max(16px,3vw) 56px;background:linear-gradient(var(--grade) 1px,transparent 1px) 0 0/24px 24px,linear-gradient(90deg,var(--grade) 1px,transparent 1px) 0 0/24px 24px,var(--chao)}.banda>div{max-width:560px;margin-inline:auto}#loja{--cor:var(--noite)}#familia:has(.etiqueta){--cor:var(--certo)}

@@ -88,3 +88,21 @@ test('ajustar um pedido confirmado: o total acompanha, e as telas passam na conf
   }));
   assert.deepEqual(erros, []); await navegador.close(); a.close();
 });
+
+test('o logo começa na mesma linha do título, e o rodapé fica em uma altura só', async () => {
+  const a = await subir({ leitor: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Colégio A | 4º ano\n1 tesoura' });
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {}); const [name, value] = ana.cookie.split('=');
+  await Promise.all([360, 390, 900, 1280, 1920].map(async (width) => {
+    const medir = async (urls, logado) => {
+      const c = await navegador.newContext({ viewport: { width, height: 800 } }); if (logado) await c.addCookies([{ name, value, url: a.base }]); const p = await c.newPage();
+      for (const u of urls) {
+        await p.goto(a.base + u);
+        const m = await p.evaluate(() => { const caixa = (s) => document.querySelector(s)?.getBoundingClientRect(); const texto = (s) => { const r = document.createRange(); r.selectNodeContents(document.querySelector(s)); return r.getBoundingClientRect(); }; const [l, h, n, f, t] = [caixa('.barra .borracha, .barra .casa strong'), texto('main h1'), caixa('.barra nav'), caixa('.rodape .borracha'), caixa('.rodape p:last-child a')]; return { logo: l.left, titulo: h.left, menuAbaixo: n && n.top > l.bottom - 4, rodape: f && t.top < f.bottom ? Math.abs((f.top + f.bottom - t.top - t.bottom) / 2) : 0, sobra: document.documentElement.scrollWidth - innerWidth }; });
+        assert.ok(Math.abs(m.logo - m.titulo) <= 1, `${u} em ${width}: logo em ${m.logo}, título em ${m.titulo}`); assert.ok(m.rodape <= 1, `${u} em ${width}: rodapé desalinhado em ${m.rodape}`); assert.equal(m.sobra, 0, `${u} em ${width} passa da largura`); if (!logado) assert.ok(!m.menuAbaixo, `${u} em ${width}: o menu caiu para baixo do logo`);
+      }
+      await c.close();
+    };
+    await medir(['/', '/entrar', '/privacidade', `/l/${ana.slug}`]); await medir(['/painel', '/listas', '/precos', '/divulgar', '/plano', '/loja', '/balcao'], true);
+  }));
+  await navegador.close(); a.close();
+});
