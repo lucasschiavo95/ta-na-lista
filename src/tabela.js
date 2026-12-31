@@ -20,6 +20,12 @@ export function porExtenso(nome) {
   return t.replace(/\s+/g, ' ').trim();
 }
 
+/** Marcas de papelaria comuns no Brasil. Só o que está aqui vira marca: palavra desconhecida pode ser cor, tamanho ou coleção. */
+const MARCAS = 'Tilibra|Jandaia|Foroni|Spiral|Credeal|São Domingos|Faber-Castell|Bic|Compactor|Pilot|Stabilo|Maped|Mercur|Acrilex|Pritt|Tenaz|Cascola|Cascorez|Tramontina|Mundial|Acrimet|Waleu|Dello|DAC|Polibras|Chamex|Chamequinho|Report|Leo&Leo|Tris|Multicolor|Molin|BRW|CIS|Sestini|Xeryus|Luxcel|Casio|Pentel|Staedtler|Giotto|Norma|Labra|Ecole|Leonora|Jocar|Adere|Scotch|Post-it|Canson|Tigre|Condor|Newpen|Radex|Masterprint|Bismark|Michaelis|Grow|Toy Mix|Koala|Romitec|VMP|Kaz|Sertic|Goller|Bacchi|Piratininga'.split('|')
+  .map((m) => [m, new RegExp(`\\b${normal(m).replace(/[^a-z0-9]+/g, '[^a-z0-9]*')}\\b`)]);
+const APELIDOS = [[/\bfaber\b/, 'Faber-Castell'], [/\bleo ?(e|n)? ?leo\b/, 'Leo&Leo'], [/\bs\.? ?domingos\b/, 'São Domingos']];
+export const acharMarca = (nome) => { const t = normal(nome); return MARCAS.find(([, r]) => r.test(t))?.[0] ?? APELIDOS.find(([r]) => r.test(t))?.[1] ?? ''; };
+
 export const MAX_LINHAS = 10_000;
 
 /** Preço de uma caixa fechada não serve para um produto vendido por unidade. */
@@ -91,6 +97,11 @@ export function lerPlanilha(texto, escolha = null) {
 }
 
 const linhasDiretas = (grupos, id) => grupos.has(id) && !grupos.get(id).porMedida;
+/** A marca de cada preço, tirada da linha de onde ele veio. Duas marcas com o mesmo preço: não dá para prometer uma delas. */
+function comMarcas(g) {
+  const de = (valor) => { const m = new Set(g.de.filter((d) => valor !== null && (d.eco === valor || d.comp === valor)).map((d) => acharMarca(d.nome))); return m.size === 1 ? [...m][0] : ''; };
+  return { ...g, marcas: { eco: de(g.eco), comp: de(g.comp) } };
+}
 /** Junta as marcas do mesmo produto: a mais barata é a opção econômica, e a mais cara, a completa. */
 function agrupar(linhas) {
   const grupos = new Map(); const outros = [];
@@ -108,7 +119,7 @@ function agrupar(linhas) {
   }
   const prontos = [...grupos.values()].map((g) => {
     const valores = g.de.flatMap((d) => [d.eco, d.comp]).filter((v) => v !== null); const [menor, maior] = [Math.min(...valores), Math.max(...valores)];
-    return { ...g, eco: menor, comp: maior === menor ? null : maior, de: g.de.sort((a, b) => (a.eco ?? a.comp) - (b.eco ?? b.comp)) };
+    return comMarcas({ ...g, eco: menor, comp: maior === menor ? null : maior, de: g.de.sort((a, b) => (a.eco ?? a.comp) - (b.eco ?? b.comp)) });
   });
   return { grupos: prontos, outros };
 }
@@ -138,6 +149,6 @@ export function procurarNaPlanilha(faltam, linhas) {
     });
     const limpar = ({ nome, eco, comp }) => ({ nome, eco, comp }); const de = notas.filter((x) => x.igual).map((x) => limpar(x.l)).sort((a, b) => (a.eco ?? a.comp) - (b.eco ?? b.comp));
     const valores = de.flatMap((d) => [d.eco, d.comp]).filter((v) => v !== null); const [menor, maior] = [Math.min(...valores), Math.max(...valores)];
-    return { ...item, de, eco: de.length ? menor : null, comp: de.length && maior !== menor ? maior : null, parecidos: de.length ? [] : notas.filter((x) => x.nota >= 0.5).sort((a, b) => b.nota - a.nota).slice(0, 3).map((x) => limpar(x.l)) };
+    return comMarcas({ ...item, de, eco: de.length ? menor : null, comp: de.length && maior !== menor ? maior : null, parecidos: de.length ? [] : notas.filter((x) => x.nota >= 0.5).sort((a, b) => b.nota - a.nota).slice(0, 3).map((x) => limpar(x.l)) });
   });
 }

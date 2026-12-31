@@ -325,7 +325,11 @@ export function lerListas(texto) {
 /** A linha da lista diz o mesmo que o nome e a quantidade que já estão na tela? Então não precisa aparecer. */
 export function linhaRepetida({ linha, nome, qtd }) {
   const palavras = (s) => (normal(s).match(/[a-z0-9]+/g) ?? []).map((w) => w.replace(/s$/, '')).join(' ');
-  return palavras(linha) === palavras(`${qtd} ${nome}`) || (qtd === 1 && palavras(linha) === palavras(nome));
+  if (palavras(linha) === palavras(`${qtd} ${nome}`) || (qtd === 1 && palavras(linha) === palavras(nome))) return true;
+  // "1 canetinha 12 cores" e "Canetinha hidrográfica 12 cores" dizem o mesmo. Se o nome traz uma medida que a escola não pediu, a linha aparece.
+  const soltas = (s) => palavras(s).split(' ').map((w) => (w === 'azui' ? 'azul' : w)).filter((w) => !/^(de|do|da|com|un|unidade|cx|caixa|pct|pacote)$/.test(w));
+  const [da, do_] = [soltas(linha), soltas(nome)]; if (Number(da[0]) === qtd) da.shift();
+  return da.length > 1 && da.every((w) => do_.includes(w)) && do_.every((w) => !/\d/.test(w) || da.includes(w));
 }
 /** Berçário, maternal, infantil, fundamental e médio, nessa ordem. Dentro de cada etapa vale o número. */
 export function ordemDaTurma(turma) {
@@ -378,7 +382,10 @@ export const semPreco = (pedido) => orcaveis(pedido).filter((i) => preco(i, 'eco
 export const total = (pedido, escolha) => orcaveis(pedido).reduce((soma, i) => soma + (preco(i, typeof escolha === 'function' ? escolha(i) : escolha) ?? 0) * i.qtd, 0);
 
 /** Preenche com os preços da papelaria. O que ela digitar uma vez volta preenchido na próxima. `acabou` = ela marcou o produto como em falta. */
-export const precificar = (itens, precos) => itens.map((i) => ({ ...i, eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null, acabou: Boolean(precos[i.codigo]?.falta) }));
+export const doPreco = (v) => ({ eco: v?.eco ?? null, comp: v?.comp ?? null, marcas: v?.marcas });
+/** A marca da opção. Com um preço só, a marca é a dele, qualquer que seja a opção. */
+export const marca = (i, opcao) => (i.marcas ? i.marcas[i[opcao] == null ? (opcao === 'eco' ? 'comp' : 'eco') : opcao] : '') ?? '';
+export const precificar = (itens, precos) => itens.map(({ marcas, ...i }) => ({ ...i, eco: precos[i.codigo]?.eco ?? null, comp: precos[i.codigo]?.comp ?? null, ...(precos[i.codigo]?.marcas && { marcas: precos[i.codigo].marcas }), acabou: Boolean(precos[i.codigo]?.falta) }));
 export const tabelaInicial = () => Object.fromEntries(CATALOGO.map(({ id, nome, eco, comp }) => [id, { nome, eco, comp }]));
 
 /** Código de um nome escrito pela papelaria: primeiro a tabela dela, depois o catálogo. */
@@ -396,8 +403,8 @@ export function somarItens(pedidos) {
   const soma = new Map();
   for (const p of pedidos) for (const i of orcaveis(p)) {
     if (i.separado) continue;
-    const opcao = preco(i, 'eco') === preco(i, 'comp') ? '' : i.opcao ?? 'eco'; const chave = `${i.codigo}|${opcao}`;
-    const s = soma.get(chave) ?? { nome: i.nome, opcao, qtd: 0, pedidos: new Set() };
+    const opcao = preco(i, 'eco') === preco(i, 'comp') ? '' : i.opcao ?? 'eco'; const daMarca = marca(i, i.opcao ?? 'eco'); const chave = `${i.codigo}|${opcao}|${daMarca}`;
+    const s = soma.get(chave) ?? { nome: i.nome, opcao, marca: daMarca, qtd: 0, pedidos: new Set() };
     s.qtd += i.qtd; s.pedidos.add(p.id); soma.set(chave, s);
   }
   return [...soma.values()].map((s) => ({ ...s, pedidos: s.pedidos.size })).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || b.opcao.localeCompare(a.opcao));
