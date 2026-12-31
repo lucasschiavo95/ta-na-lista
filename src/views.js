@@ -38,7 +38,7 @@ function pagina({ config, loja, casa, daAdmin, lado = 'neutro', titulo, descrica
 ${descricao && html`<meta name="description" content="${descricao}">`}${noindex && html`<meta name="robots" content="noindex">`}
 ${previa && config.publicUrl && html`<meta property="og:type" content="website"><meta property="og:site_name" content="${casa?.nome ?? 'Tá na Lista'}"><meta property="og:title" content="${previa}"><meta property="og:description" content="${descricao}"><meta property="og:image" content="${config.publicUrl}/${cartaoDa(casa)}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">`}
 ${atualizar && html`<noscript><meta http-equiv="refresh" content="8"></noscript>`}
-<link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="icon" href="/icone.svg" type="image/svg+xml">${lado !== 'familia' && html`<link rel="apple-touch-icon" href="/icone-180.png"><link rel="manifest" href="/app.webmanifest">`}
 <link rel="preload" href="/fonts/atkinson.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/fontes.css">
 <link rel="stylesheet" href="/estilo.css">
@@ -51,7 +51,7 @@ ${lado !== 'familia' && html`<nav aria-label="Principal">${daAdmin ? [['/admin',
     ? [['/painel', 'Pedidos'], ['/listas', 'Listas'], ['/precos', 'Preços'], ['/divulgar', 'Divulgar'], ['/plano', 'Plano'], ['/loja', 'Loja']].map(([u, t]) => html`<a href="${u}" ${menu === u && html`aria-current="page"`}>${t}</a>`)
     : html`<a href="/exemplo/">Ver um exemplo</a><a href="/entrar">Entrar</a>`}</nav>`}</header>
 <main id="conteudo" tabindex="-1">${corpo}</main>
-<footer class="rodape"><p>${casa && lado === 'familia' ? html`<a class="assina" href="/">Feito com ${marca}</a>` : config.contactEmail ? html`Precisa de ajuda? <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : 'Tá na Lista'}</p><p><a href="/privacidade">Privacidade</a> <a href="/termos">Termos</a></p></footer>
+<footer class="rodape"><p>${casa && lado === 'familia' ? html`<a class="assina" href="/">Feito com ${marca}</a>` : config.contactWhatsapp ? html`Precisa de ajuda? ${externo(zap(config.contactWhatsapp, loja ? `Oi! Sou da ${loja.nome} e preciso de ajuda com o Tá na Lista.` : 'Oi! Tenho uma dúvida sobre o Tá na Lista.'), fone(config.contactWhatsapp), '')}` : config.contactEmail ? html`Precisa de ajuda? <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : 'Tá na Lista'}</p><p><a href="/privacidade">Privacidade</a> <a href="/termos">Termos</a></p></footer>
 </body>
 </html>`.toString();
 }
@@ -60,6 +60,10 @@ const topo = (titulo, texto) => html`<div class="topo"><h1>${titulo}</h1>${texto
 const campo = (nome, rotulo, { dica, opcional, ...a } = {}) => html`<div class="campo"><label for="${nome}">${rotulo}</label>${dica && html`<p class="nota" id="${nome}-dica">${dica}</p>`}<input id="${nome}" name="${nome}" type="${a.type ?? 'text'}" value="${a.value ?? ''}" autocomplete="${a.autocomplete ?? 'off'}" maxlength="${a.max ?? 120}" ${a.min && html`minlength="${a.min}"`} ${dica && html`aria-describedby="${nome}-dica"`} ${!opcional && 'required'} ${a.foco && 'autofocus'}>${a.type === 'password' && html`<label class="chave" data-ver="${nome}" hidden><input type="checkbox"> Mostrar a senha</label>`}</div>`;
 const copiar = (texto, botao, rotulo) => html`<div class="copiar"><label for="copia">${rotulo}</label><textarea id="copia" readonly rows="${Math.min(12, texto.split('\n').reduce((s, l) => s + Math.max(1, Math.ceil(l.length / 26)), 0))}">${texto}</textarea><button type="button" class="claro" data-copiar="copia" hidden>${botao}</button></div>`;
 const externo = (url, texto, classe = 'botao') => html`<a class="${classe}" href="${url}" target="_blank" rel="noopener noreferrer">${texto}</a>`;
+
+/** Como a papelaria fala com quem vende: WhatsApp, se houver número, ou e-mail. A mensagem já vai escrita. */
+const falarConosco = (config, texto, classe = 'botao') => (config.contactWhatsapp ? externo(zap(config.contactWhatsapp, texto), 'Chamar no WhatsApp', classe)
+  : config.contactEmail && html`<a class="${classe}" href="mailto:${config.contactEmail}?subject=${encodeURIComponent('Tá na Lista')}&body=${encodeURIComponent(texto)}">Escrever um e-mail</a>`);
 
 /* As peças da papelaria: folha de caderno, etiqueta escolar, divisória de fichário e balão do WhatsApp. */
 const qtd = (q) => html`<span class="q">${q} ×</span>`;
@@ -91,15 +95,21 @@ export const inicio = ({ config }) => pagina({
 <div class="campo"><label for="loja">Nome da papelaria</label><input type="text" id="loja" name="loja" maxlength="60" autocomplete="organization"></div>${escolherCor('azul')}<button>Abrir o exemplo da minha loja</button></div>
 <div class="previa celular cor-azul" data-previa aria-hidden="true"><div class="casa"><strong>Sua papelaria</strong></div><div class="faixa-previa"><b>Escolha a escola e a turma</b></div>${[['Colégio do bairro', '3º ano', '4º ano'], ['Escola da rua de trás', '1º ano', '2º ano']].map(([e, ...ts]) => html`<div class="divisoria"><div><b>${e}</b><div class="turmas">${ts.map((x) => html`<span class="botao claro">${x}</span>`)}</div></div></div>`)}</div></form></section>
 <section class="oferta"><div><h2><span>${precoRedondo(config.priceCents)}</span> pela temporada inteira</h2><p>Um pagamento só, válido até ${dia(config.seasonEnd)}. Sem mensalidade e sem renovação automática.</p><a class="botao sobre" href="/criar-conta">Criar conta grátis</a></div><ul>
-<li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>Produto em falta sai dos orçamentos</li>${config.fotos && html`<li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li>`}<li>Página com o seu logotipo, a sua cor e o seu horário</li><li>Um link para cada turma, para mandar no grupo de pais</li><li>Aviso com som quando chega uma lista</li><li>Atendimento no balcão, com orçamento impresso</li><li>Lembrete pronto para quem ainda não confirmou</li><li>Cartaz com QR Code para imprimir</li></ul></section>
+<li>${n(config.listasDoPacote, 'lista de escola cadastrada', 'listas de escolas cadastradas')} para você, com os seus preços</li><li>Orçamentos sem limite</li><li>Produto em falta sai dos orçamentos, e o pedido já feito pode ser ajustado</li>${config.fotos && html`<li>${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}. Depois disso, a lista pode ser digitada</li>`}<li>Página com o seu logotipo, a sua cor e o seu horário</li><li>Um link para cada turma, para mandar no grupo de pais</li><li>Aviso com som quando chega uma lista</li><li>Atendimento no balcão, com orçamento impresso</li><li>Lembrete pronto para quem ainda não confirmou</li><li>Cartaz com QR Code para imprimir</li></ul></section>
 <section class="faixa perguntas"><h2>Perguntas comuns</h2>
 <details><summary>Já faço isso pelo WhatsApp. Por que mudar?</summary><p>Se chegam poucas listas, talvez você não precise. O Tá na Lista ajuda quando a mesma lista se repete: ela é cadastrada uma vez, e cada família da turma se atende.</p></details>
 <details><summary>Preciso trocar o meu sistema de caixa?</summary><p>Não. O Tá na Lista funciona ao lado dele. Ele não controla o estoque nem emite nota.</p></details>
 <details><summary>O que eu preciso passar para vocês?</summary><p>As listas das escolas que mais aparecem na sua loja e os preços dos itens, em planilha, foto da tabela ou do seu jeito.</p></details>
 <details><summary>Posso conferir antes de a família ver?</summary><p>Pode, você escolhe. Ligando a resposta na hora, a família recebe o orçamento assim que pede uma lista com todos os preços preenchidos. Desligada, você confere cada um antes de enviar.</p></details>
 ${config.fotos && html`<details><summary>E se a leitura da foto errar?</summary><p>A família confere os itens antes de pedir, e você confere de novo com a foto do lado. Um pedido feito por foto nunca é respondido sozinho.</p></details>`}
+<details><summary>A família precisa de aplicativo ou cadastro?</summary><p>Não. Ela abre o link ou o QR Code no navegador do celular e informa só o nome e o WhatsApp.</p></details>
+<details><summary>O concorrente vai ver os meus preços?</summary><p>A sua tabela completa só aparece para você. Mas quem pede um orçamento vê os preços daqueles itens, como em um orçamento de papel.</p></details>
+<details><summary>E se um item acabar depois do pedido?</summary><p>Você tira o item, o total é refeito e a mensagem para avisar a família fica pronta.</p></details>
 <details><summary>A família paga por aqui?</summary><p>Não. O pagamento é feito direto na sua loja, do seu jeito.</p></details>
-<details><summary>O WhatsApp é automático?</summary><p>O Tá na Lista prepara a mensagem com o link. Você toca no botão e envia pelo seu próprio WhatsApp.</p></details></section>`,
+<details><summary>O WhatsApp é automático?</summary><p>O Tá na Lista prepara a mensagem com o link. Você toca no botão e envia pelo seu próprio WhatsApp.</p></details>
+<details><summary>E se eu não gostar?</summary><p>Teste com ${ENVIOS_TESTE} orçamentos antes de pagar. Depois do pagamento, você tem 7 dias para desistir e receber o valor de volta.</p></details>
+<details><summary>O que acontece depois de ${dia(config.seasonEnd)}?</summary><p>Nada é cobrado. Você continua entrando na conta e vendo as listas e os preços. Só o envio de novos orçamentos para.</p></details>
+${(config.contactWhatsapp || config.contactEmail) && html`<div class="duvida"><h2>Ficou com outra dúvida?</h2><p>Quem responde é a pessoa que faz o Tá na Lista e cadastra as listas.</p><div class="acoes">${falarConosco(config, 'Oi! Vi o site do Tá na Lista e tenho uma dúvida.')}</div></div>`}</section>`,
 });
 
 /* ---------- Família ---------- */
@@ -432,6 +442,7 @@ ${escolherCor(loja.cor)}
 <div class="campo"><label for="logo">Logotipo (opcional)</label><p class="nota" id="logo-dica">JPG, PNG ou WebP. Fundo branco ou transparente fica melhor.</p><input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp" aria-describedby="logo-dica"></div>${loja.logo > 0 && html`<label class="chave"><input type="checkbox" name="sem_logo" value="1"> Tirar o logotipo atual</label>`}
 <div class="acoes"><button>Salvar a cara da loja</button>${externo(`/l/${loja.slug}`, 'Ver a página', 'botao claro')}</div></form>
 <form class="folha" method="post" action="/loja"><h2>Dados da loja</h2>${campo('nome', 'Nome da papelaria', { value: loja.nome, autocomplete: 'organization', max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: fone(loja.whatsapp), type: 'tel', autocomplete: 'tel-national', max: 25 })}${campo('endereco', 'Endereço para retirada (opcional)', { value: loja.endereco, opcional: true, max: 160 })}${campo('horario', 'Horário de funcionamento (opcional)', { value: loja.horario, opcional: true, max: 120, dica: 'Exemplo: segunda a sexta, 9h às 18h; sábado, 9h às 13h' })}<button>Salvar dados</button></form>
+<details class="folha"><summary>Pôr o Tá na Lista na tela do celular</summary><p><b>Android:</b> no Chrome, abra o menu de três pontos e toque em Adicionar à tela inicial.</p><p><b>iPhone:</b> no Safari, toque em Compartilhar e em Adicionar à Tela de Início.</p><p class="nota">O ícone abre direto nos pedidos. No primeiro uso, pode pedir a senha de novo.</p></details>
 <form class="folha" method="post" action="/sair"><h2>Sair</h2><p>${loja.montagem ? 'Você está montando esta loja. Ao sair, volta para a administração.' : `Você está na conta ${loja.email}.`}</p><button class="claro">Sair da conta</button></form>
 ${!loja.montagem && html`<form class="folha" method="post" action="/loja/apagar" data-confirmar="Apagar a conta, os preços e todos os pedidos? Não dá para desfazer."><h2>Apagar a conta</h2><p>Remove os preços, os pedidos e as fotos. Os links enviados deixam de funcionar.</p>${campo('senha', 'Sua senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button class="claro perigo">Apagar conta</button></form>`}`,
 });
@@ -444,7 +455,7 @@ export function plano({ config, loja, payment, link, podePagar, erro }) {
     corpo: html`${topo(payment ? `Pague ${reais(payment.amount)} com ${cartao ? 'cartão' : 'Pix'}` : 'Plano da temporada', situacao(loja))}${alerta(erro)}<div class="folha">
 ${payment ? html`<div data-aguardar="/plano/status" data-etapa="PENDING">${cartao ? html`<img class="qr" src="data:image/svg+xml;base64,${Buffer.from(renderSVG(link, { ecc: 'M', border: 2 })).toString('base64')}" alt="QR Code da página de pagamento. Se preferir, use o botão abaixo." width="240" height="240"><p>Aponte a câmera do celular de quem vai pagar ou abra aqui mesmo. O pagamento é na página da Stripe, e nós não vemos o número do cartão.</p><p>${externo(link, 'Abrir a página de pagamento')}</p>${copiar(link, 'Copiar link', 'Link de pagamento')}` : html`${imagem && html`<img class="qr" src="data:image/png;base64,${imagem}" alt="QR Code do Pix. Se preferir, use o código abaixo." width="240" height="240">`}<p>Copie o código e cole no app do seu banco, em Pix copia e cola.</p>${copiar(payment.br_code, 'Copiar código Pix', 'Código Pix')}`}<p role="status">Esperando o pagamento. Esta página atualiza sozinha.</p></div>`
     : html`<p class="preco">${reais(config.priceCents)}</p><p>Um pagamento único, válido até ${dia(config.seasonEnd)}. Inclui o cadastro de até ${n(config.listasDoPacote, 'lista de escola', 'listas de escolas')}, dos seus preços e orçamentos sem limite.${config.fotos && html` São até ${n(config.leiturasPlano, 'leitura de foto', 'leituras de foto')}.`}</p>${config.fotos && html`<p class="nota">${n(loja.leituras, 'leitura usada', 'leituras usadas')} de ${pago(loja) ? config.leiturasPlano : config.leiturasTeste}.</p>`}
-${pago(loja) ? html`<p class="aviso">Está tudo pago. Boas vendas!</p>` : podePagar ? html`<form method="post" action="/plano/pagar"><button>Pagar com ${cartao ? 'cartão' : 'Pix'}</button></form>` : html`<p class="aviso">O pagamento não está disponível agora. ${config.contactEmail && `Escreva para ${config.contactEmail}.`}</p>`}`}</div>`,
+${pago(loja) ? html`<p class="aviso">Está tudo pago. Boas vendas!</p>` : podePagar ? html`<form method="post" action="/plano/pagar"><button>Pagar com ${cartao ? 'cartão' : 'Pix'}</button></form>` : html`<p class="aviso">Para ativar o plano, fale com a gente. As suas listas, os preços e os pedidos continuam guardados.</p><div class="acoes">${falarConosco(config, `Oi! Sou da ${loja.nome} e quero ativar o plano da temporada no Tá na Lista.`)}</div>`}`}</div>`,
   });
 }
 
@@ -460,7 +471,7 @@ ${campo('nome', 'Nome da papelaria', { value: v.nome, autocomplete: 'organizatio
 export const entrar = ({ config, erro, email = '' }) => simples({
   config, titulo: 'Entrar | Tá na Lista',
   corpo: html`<h1>Entrar</h1>${alerta(erro)}<form method="post" action="/entrar">${campo('email', 'E-mail', { type: 'email', value: email, autocomplete: 'email' })}${campo('senha', 'Senha', { type: 'password', autocomplete: 'current-password', max: 200 })}<button>Entrar</button></form>
-<p>Esqueceu a senha? ${config.contactEmail ? html`Escreva para <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : 'Fale com a gente'} usando o e-mail da conta.</p><p>Ainda não tem conta? <a href="/criar-conta">Criar conta</a></p>`,
+<p>Esqueceu a senha? ${config.contactWhatsapp ? html`${externo(zap(config.contactWhatsapp, 'Oi! Esqueci a senha da minha conta no Tá na Lista.'), 'Chame no WhatsApp', '')}` : config.contactEmail ? html`Escreva para <a href="mailto:${config.contactEmail}">${config.contactEmail}</a>` : 'Fale com a gente'} ${config.contactWhatsapp ? 'e diga qual é o e-mail da conta.' : 'usando o e-mail da conta.'}</p><p>Ainda não tem conta? <a href="/criar-conta">Criar conta</a></p>`,
 });
 export const novaSenha = ({ config, token, loja, email, erro }) => simples({
   config, titulo: 'Nova senha | Tá na Lista',
@@ -536,7 +547,7 @@ ${listas.length > 0 && html`<details class="folha"><summary>Copiar todas em text
 });
 
 const dono = (config) => config.sellerName || 'a pessoa responsável pelo Tá na Lista';
-const contatoDe = (config) => (config.contactEmail ? `pelo e-mail ${config.contactEmail}` : 'pelo contato no rodapé');
+const contatoDe = (config) => (config.contactWhatsapp && !config.contactEmail ? `pelo WhatsApp ${fone(config.contactWhatsapp)}` : config.contactEmail ? `pelo e-mail ${config.contactEmail}` : 'pelo contato no rodapé');
 export const privacidade = (config) => simples({
   config, noindex: false, titulo: 'Privacidade | Tá na Lista',
   corpo: html`<h1>Privacidade</h1><p>Quem cuida dos seus dados é ${dono(config)}. Fale com a gente ${contatoDe(config)}.</p>

@@ -1,4 +1,6 @@
 export function loadConfig(env = process.env) {
+  // Só os números, com DDD. Um número errado não derruba o site: o contato volta a ser só o e-mail.
+  const zap = (env.CONTACT_WHATSAPP ?? '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
   const inteiro = (nome, padrao, minimo) => {
     const n = Number(env[nome] || padrao);
     if (!Number.isInteger(n) || n < minimo) throw new Error(`${nome} precisa ser um número inteiro, no mínimo ${minimo}`);
@@ -20,6 +22,7 @@ export function loadConfig(env = process.env) {
     leiturasPlano: inteiro('READS_PLAN', 300, 0),
     publicUrl: (env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
     contactEmail: env.CONTACT_EMAIL ?? '',
+    contactWhatsapp: /^[1-9]\d{9,10}$/.test(zap) ? zap : '',
     sellerName: env.SELLER_NAME ?? '',
     adminPassword: env.ADMIN_PASSWORD ?? '',
     stripeKey: env.STRIPE_SECRET_KEY ?? '',

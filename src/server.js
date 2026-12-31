@@ -27,6 +27,7 @@ if (!leitor) console.warn('ANTHROPIC_API_KEY ausente: as famílias só conseguem
 if (!payments) console.warn('STRIPE_SECRET_KEY e ABACATEPAY_API_KEY ausentes: ninguém consegue pagar.');
 if (!config.adminPassword) console.warn('ADMIN_PASSWORD ausente: o painel /admin está desligado, e você não poderá redefinir senhas.');
 if (!config.publicUrl) console.warn('PUBLIC_URL ausente: preencha ao publicar, para os links e o cookie de login ficarem corretos.');
+if (process.env.CONTACT_WHATSAPP && !config.contactWhatsapp) console.warn('CONTACT_WHATSAPP inválido: escreva o DDD e o número.');
 if (!config.contactEmail) console.warn('CONTACT_EMAIL ausente: as papelarias não terão como falar com você.');
 
 server.listen(config.port, '0.0.0.0', () => console.log(`Tá na Lista na porta ${config.port}`));

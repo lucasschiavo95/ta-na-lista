@@ -38,6 +38,7 @@ SEASON_END=2027-03-31
 Depois acrescente, uma a uma:
 
 - `ADMIN_PASSWORD`: uma senha nova, com 16 caracteres ou mais, criada no seu gerenciador de senhas.
+- `CONTACT_WHATSAPP` (opcional): o número que as papelarias usam para falar com você, com DDD. Ele fica **visível para qualquer pessoa** no site. Sem ele, o contato é só o e-mail.
 - `ANTHROPIC_API_KEY` (opcional, é paga): liga a leitura de fotos. Crie em platform.claude.com e, antes, defina lá um **limite mensal de gasto**. Sem ela, o site não fala em fotos, e a família escolhe a turma ou cola a lista.
 
 ## 4. Conferir

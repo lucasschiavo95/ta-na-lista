@@ -25,6 +25,8 @@ const ASSETS = {
   '/app.js': ['public/app.js', JS],
   '/logica.js': ['src/logica.js', JS],
   '/icone.svg': ['public/icone.svg', 'image/svg+xml'],
+  '/app.webmanifest': ['public/app.webmanifest', 'application/manifest+json; charset=utf-8'],
+  ...Object.fromEntries([180, 192, 512].map((t) => [`/icone-${t}.png`, [`public/icone-${t}.png`, 'image/png']])),
   '/cartao.png': ['public/cartao.png', 'image/png'],
   ...Object.fromEntries(Object.keys(views.CORES).map((c) => [`/cartao-${c}.png`, [`public/cartao-${c}.png`, 'image/png']])),
   '/fonts/lexend.woff2': ['public/fonts/lexend.woff2', 'font/woff2'],
@@ -38,7 +40,7 @@ const ASSETS = {
 };
 for (const [url, [path, type]] of Object.entries(ASSETS)) ASSETS[url] = { type, body: ler(path) };
 const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg">');
-const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const SEGURANCA = {
   'content-security-policy': CSP,
   'strict-transport-security': 'max-age=31536000',
