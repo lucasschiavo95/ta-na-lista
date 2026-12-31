@@ -5,7 +5,8 @@ import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, lerListas, linkDaTurma, lerTabela, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
+import { centavos, codigoPara, lerListas, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
+import { MAX_LINHAS, lerPlanilha } from './tabela.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -90,7 +91,7 @@ async function corpo(req, max) {
   }
   return Buffer.concat(partes);
 }
-const formulario = async (req) => new URLSearchParams((await corpo(req, 300_000)).toString('utf8'));
+const formulario = async (req, max = 300_000) => new URLSearchParams((await corpo(req, max)).toString('utf8'));
 async function envio(req) {
   const body = await corpo(req, MAX_ENVIO);
   try {
@@ -627,8 +628,21 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return ir('/precos?salvo');
     }],
     ['POST', /^\/precos\/colar$/, async (req) => {
-      const loja = exigirLoja(req); const colado = (await formulario(req)).get('colado') ?? ''; const precos = db.precos(loja.id);
-      const { linhas, erros } = lerTabela(colado);
+      const loja = exigirLoja(req); const form = await formulario(req, 4_000_000); const colado = form.get('colado') ?? ''; const precos = db.precos(loja.id);
+      const coluna = (c) => (/^\d{1,2}$/.test(form.get(c) ?? '') ? Number(form.get(c)) : -1);
+      const lido = lerPlanilha(colado, form.has('col_nome') ? { nome: coluna('col_nome'), eco: coluna('col_eco'), comp: coluna('col_comp') } : null);
+      if (!lido.simples) {
+        if (lido.demais) throw new HttpError(400, 'Tabela grande demais', `Cole até ${MAX_LINHAS.toLocaleString('pt-BR')} linhas de cada vez. Se der, só as de papelaria.`);
+        const nasListas = new Set(db.listas(loja.id).flatMap((l) => l.itens.map((i) => i.codigo)));
+        lido.grupos.sort((x, y) => nasListas.has(y.codigo) - nasListas.has(x.codigo));
+        if (form.get('acao') !== 'guardar') return page(views.conferirTabela({ config, loja, lido, colado, precos, nasListas }));
+        const novos = lido.grupos.filter((g) => !form.has(`fora:${g.codigo}`)).map((g) => [g.codigo, { nome: precos[g.codigo]?.nome ?? g.nome, eco: centavos(form.get(`eco:${g.codigo}`)), comp: centavos(form.get(`comp:${g.codigo}`)) }]);
+        if (form.has('outros')) for (const o of lido.outros) { const c = codigoPara(o.nome, precos); novos.push([c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, o.nome), eco: o.eco, comp: o.comp }]); }
+        if (Object.keys(precos).length + novos.length > 3000) throw new HttpError(400, 'Produtos demais', 'Volte e desmarque “Guardar estes também”. A tabela comporta até 3.000 produtos.');
+        db.guardarPrecos(loja.id, novos.filter(([, v]) => v.eco !== null || v.comp !== null));
+        return ir('/precos?salvo');
+      }
+      const { linhas, erros } = lido;
       if (Object.keys(precos).length + linhas.length > 3000) throw new HttpError(400, 'Tabela grande demais', 'Cole até 3.000 produtos, só os de material escolar.');
       db.guardarPrecos(loja.id, linhas.map(({ nome, eco, comp }) => { const c = codigoPara(nome, precos); return [c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, nome), eco, comp }]; }));
       return erros.length || !linhas.length ? page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), erros: erros.length ? erros : ['Nenhum preço encontrado.'], colado: erros.join('\n') }), 400) : ir('/precos?salvo');

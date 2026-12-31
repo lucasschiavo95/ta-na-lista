@@ -1,0 +1,114 @@
+// A tabela de preços que sai do sistema de caixa: colunas em qualquer ordem, nomes abreviados e várias marcas do mesmo produto.
+// Nada daqui é guardado sem a papelaria conferir: um preço na coluna errada viraria um orçamento errado.
+import { centavos, itemDoCatalogo, lerTabela, montarItem, normal, reconhecer } from './logica.js';
+
+const ABREVIADO = [
+  [/\bcad(ern)?\b/g, 'caderno'], [/\buniv(ers)?\b/g, 'universitario'], [/\bbroch\b/g, 'brochura'], [/\bquadr\b/g, 'quadriculado'], [/\bcalig\b/g, 'caligrafia'], [/\bdes\b/g, 'desenho'],
+  [/\blap\b/g, 'lapis'], [/\b(can|canet|cnt)\b/g, 'caneta'], [/\besf(erog?)?\b/g, 'esferografica'], [/\bhidro?g\b/g, 'hidrografica'], [/\bborr\b/g, 'borracha'], [/\bapont\b/g, 'apontador'],
+  [/\bteso?u?r?\b/g, 'tesoura'], [/\breg\b/g, 'regua'], [/\bpinc\b/g, 'pincel'], [/\btransf\b/g, 'transferidor'], [/\bmoch\b/g, 'mochila'], [/\betiq\b/g, 'etiqueta'], [/\bmarca ?tx?t\b/g, 'marca texto'],
+  [/\bpap\b/g, 'papel'], [/\bsulf\b/g, 'sulfite'], [/\bpast\b/g, 'pasta'], [/\belast\b/g, 'elastico'], [/\bades\b/g, 'adesiva'], [/\bbast\b/g, 'bastao'], [/\b(bca|brca)\b/g, 'branca'], [/\bmass(a)? mod\w*/g, 'massa de modelar'],
+  [/\bcom ?dep\b/g, 'com deposito'], [/\bs\/ ?/g, 'sem '], [/\bp\/ ?/g, 'para '], [/\bgde?\b/g, 'grande'], [/\bpeq\b/g, 'pequeno'], [/\b(\d+) ?(f|fl|fls|fol)\b/g, '$1 folhas'],
+  [/\b(\d+) ?m(at)?\b(?=.*(folhas|caderno))/g, '$1 materias'], [/\b(\d+)x1\b/g, '$1 materias'],
+];
+const CORES = /\b(6|8|10|12|18|24|36|48|60) ?(c|cr|crs|cor)\b/g;
+/** "LAPIS COR 24C FABER" → "lapis de cor 24 cores faber". Só para reconhecer: na tela fica o nome que a loja usa. */
+export function porExtenso(nome) {
+  let t = normal(nome).replace(/_/g, ' ');
+  for (const [de, para] of ABREVIADO) t = t.replace(de, para);
+  if (/lapis|caneta|giz|guache|massa|aquarela|cola/.test(t)) t = t.replace(CORES, '$1 cores');
+  if (/caneta/.test(t)) t = t.replace(/\baz\b/g, 'azul').replace(/\b(pt|pta|prt)\b/g, 'preta').replace(/\b(vm|verm)\b/g, 'vermelha');
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+export const MAX_LINHAS = 10_000;
+
+/** Preço de uma caixa fechada não serve para um produto vendido por unidade. */
+const UNITARIO = /^(caneta|lapis-preto|lapis-6b|borracha|apontador|marca-texto|cola|regua|tesoura|cartolina|papel-|eva|corretivo|envelope)/;
+const FECHADO = /\b(cx|caixa|display|dz|duzia|fardo|pct|pacote|pote|blister)\b( ?(com|de|c))? ?\d{2,}\b/;
+const SERVICO = /refriger|biscoito|chocolate|bala\b|salgad|recarga|xerox|impressao|encaderna|plastifica|brinquedo/;
+
+const DINHEIRO = /^(?:R\$\s*)?(?:\d{1,3}(?:\.\d{3})+|\d{1,6})(?:[.,]\d{1,2})?$/;
+const COM_CENTAVOS = /[.,]\d{1,2}$/;
+const dinheiro = (v) => (DINHEIRO.test(v ?? '') ? centavos(v) : null);
+const semAspas = (c) => c.trim().replace(/^"(.*)"$/s, '$1').replace(/""/g, '"').trim();
+
+/** Tabulação (cópia da planilha), ponto e vírgula, barra ou CSV com aspas. */
+function emColunas(texto) {
+  const linhas = String(texto).split(/\r?\n/).filter((l) => l.trim()); const conta = (r) => linhas.filter((l) => r.test(l)).length;
+  const corte = [/\t/, /;/, /\|/].find((r) => conta(r) > linhas.length / 2);
+  if (corte) return linhas.map((l) => l.replace(/^\||\|$/g, '').split(corte).map(semAspas));
+  if (conta(/","|",|,"/) > linhas.length / 2) return linhas.map((l) => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => semAspas(m[1])));
+  if (conta(/\S {2,}\S/) > linhas.length / 2) return linhas.map((l) => l.trim().split(/ {2,}/).map(semAspas));
+  return linhas.map((l) => [l.trim()]);
+}
+
+/** Qual coluna é o nome e qual é o preço. O título manda; sem título, vale o que há dentro. */
+export function acharColunas(tabela) {
+  const largura = Math.max(...tabela.map((l) => l.length)); const colunas = [...Array(largura).keys()];
+  const titulo = tabela.slice(0, 8).findIndex((l) => l.some((c) => /descri|produto|nome|mercadoria|^item$/.test(normal(c))) && l.some((c) => /preco|valor|venda|varejo|economic/.test(normal(c))));
+  const corpo = tabela.slice(titulo + 1); const t = titulo < 0 ? [] : tabela[titulo].map(normal);
+  const parte = (c, teste) => corpo.filter((l) => teste(l[c] ?? '')).length / Math.max(1, corpo.length);
+  const letras = colunas.map((c) => corpo.reduce((s, l) => s + (l[c]?.match(/\p{L}/gu)?.length ?? 0), 0));
+  const tituloDoNome = [/descri/, /nome|produto|mercadoria/, /^item$/].map((r) => t.findIndex((c) => r.test(c) && !/^(cod|id\b|ref|sku|ean)/.test(c))).find((c) => c >= 0);
+  const nome = tituloDoNome ?? letras.indexOf(Math.max(...letras));
+  const dePreco = colunas.filter((c) => c !== nome && parte(c, (v) => DINHEIRO.test(v)) > 0.6 && (t[c] ? /preco|valor|venda|varejo|economic|complet|vista/.test(t[c]) && !/custo|compra|atacado|estoque|total|margem|quant/.test(t[c]) : parte(c, (v) => DINHEIRO.test(v) && COM_CENTAVOS.test(v)) > 0.6));
+  const eco = t.findIndex((c) => /economic/.test(c)); const comp = t.findIndex((c) => /complet/.test(c));
+  if (eco >= 0) return { titulo, nome, eco, comp, certeza: true };
+  const venda = dePreco.find((c) => /venda|varejo/.test(t[c] ?? ''));
+  // Sem título e com duas colunas de dinheiro, o sistema põe o custo antes da venda.
+  return { titulo, nome, eco: venda ?? (titulo < 0 ? dePreco.at(-1) : dePreco[0]) ?? -1, comp: -1, certeza: titulo >= 0 && dePreco.length > 0 };
+}
+
+const semCodigo = (nome) => nome.replace(/^\d{4,14}\s*[-–]?\s+/, '').replace(/\s+(UN|PC|PÇ|CX|PCT|KG|MT)\.?$/, '').replace(/\s+/g, ' ').trim();
+
+/**
+ * Lê a tabela inteira. `simples` = nome e um ou dois preços, do jeito que o site pede: pode guardar direto.
+ * Senão, devolve `grupos` (um por produto do site, com as linhas de onde veio) e `outros` (o que não é material conhecido).
+ */
+export function lerPlanilha(texto, escolha = null) {
+  const tabela = emColunas(texto); if (tabela.length > MAX_LINHAS + 8) return { simples: false, demais: true };
+  if (!tabela.length) return { simples: true, linhas: [], erros: [] };
+  const achadas = acharColunas(tabela); const largura = Math.max(...tabela.map((l) => l.length));
+  const soNumero = tabela.filter((l) => /^\d+$/.test(l[0])).length > tabela.length / 2;
+  // "Caderno, 34, 18,90": a segunda coluna é estoque, não preço.
+  const temEstoque = largura === 3 && tabela.filter((l) => /^\d+$/.test(l[1] ?? '') && DINHEIRO.test(l[2] ?? '') && COM_CENTAVOS.test(l[2])).length > tabela.length / 2;
+  const porEspacos = largura > 1 && !/[\t;|]/.test(texto) && !/",|,"/.test(texto);
+  if (!escolha && !porEspacos && largura <= 3 && achadas.nome === 0 && !soNumero && !temEstoque && !/custo|compra|estoque/.test(normal(tabela[0].join(' ')))) {
+    const lido = lerTabela(texto); const limpas = lido.linhas.map((l) => ({ ...l, nome: semCodigo(l.nome) }));
+    if (!limpas.some((l) => l.nome !== normal(l.nome) && l.nome === l.nome.toUpperCase() && /[A-Z]{3}/.test(l.nome)) || limpas.length < 4) return { simples: true, linhas: lido.linhas, erros: lido.erros };
+    return { simples: false, colunas: null, ...agrupar(limpas), lidas: limpas.length, erros: lido.erros };
+  }
+  const valida = (c) => (Number.isInteger(c) && c >= 0 && c < largura ? c : -1);
+  const col = escolha ? { titulo: achadas.titulo, nome: valida(escolha.nome), eco: valida(escolha.eco), comp: valida(escolha.comp), certeza: true } : achadas;
+  const linhas = []; const erros = [];
+  for (const l of tabela.slice(col.titulo + 1)) {
+    const nome = semCodigo(l[col.nome] ?? '').slice(0, 120); const eco = dinheiro(l[col.eco]); const comp = col.comp >= 0 && col.comp !== col.eco ? dinheiro(l[col.comp]) : null;
+    if (/\p{L}{2}/u.test(nome) && (eco !== null || comp !== null)) linhas.push({ nome, eco, comp }); else erros.push(l.join(' ').slice(0, 80));
+  }
+  const exemplo = tabela[col.titulo + 1] ?? [];
+  const opcoes = [...Array(largura).keys()].map((c) => ({ c, titulo: (col.titulo >= 0 && tabela[col.titulo][c]) || `Coluna ${c + 1}`, exemplo: (exemplo[c] ?? '').slice(0, 40) }));
+  return { simples: false, colunas: { ...col, opcoes }, ...agrupar(linhas), lidas: linhas.length, erros };
+}
+
+const linhasDiretas = (grupos, id) => grupos.has(id) && !grupos.get(id).porMedida;
+/** Junta as marcas do mesmo produto: a mais barata é a opção econômica, e a mais cara, a completa. */
+function agrupar(linhas) {
+  const grupos = new Map(); const outros = [];
+  for (const { nome, eco, comp } of linhas) {
+    const extenso = porExtenso(nome); const i = montarItem({ linha: extenso, nome: extenso, qtd: 1 });
+    const conhecido = i.codigo.startsWith('proprio:') ? i.nome !== extenso.charAt(0).toUpperCase() + extenso.slice(1) : itemDoCatalogo(i.codigo);
+    if (!conhecido || SERVICO.test(extenso) || (UNITARIO.test(i.codigo) && FECHADO.test(extenso))) { outros.push({ nome, eco, comp }); continue; }
+    if (!grupos.has(i.codigo)) grupos.set(i.codigo, { codigo: i.codigo, nome: i.nome, de: [] });
+    grupos.get(i.codigo).de.push({ nome, eco, comp });
+  }
+  // A lista da escola costuma pedir só "cola em bastão". Se a tabela só tem 10 g e 40 g, elas servem para o pedido sem medida.
+  for (const g of [...grupos.values()]) {
+    const base = g.codigo.startsWith('proprio:') && itemDoCatalogo(reconhecer(g.nome)); if (!base || /\d/.test(base.nome) || linhasDiretas(grupos, base.id)) continue;
+    grupos.set(base.id, { codigo: base.id, nome: base.nome, porMedida: true, de: [...(grupos.get(base.id)?.de ?? []), ...g.de] });
+  }
+  const prontos = [...grupos.values()].map((g) => {
+    const valores = g.de.flatMap((d) => [d.eco, d.comp]).filter((v) => v !== null); const [menor, maior] = [Math.min(...valores), Math.max(...valores)];
+    return { ...g, eco: menor, comp: maior === menor ? null : maior, de: g.de.sort((a, b) => (a.eco ?? a.comp) - (b.eco ?? b.comp)) };
+  });
+  return { grupos: prontos, outros };
+}
