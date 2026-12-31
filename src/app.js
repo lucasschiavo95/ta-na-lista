@@ -573,7 +573,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       if (erros.length) return telaListas(loja, { erros, v: varias === null ? { escola, turma, itens: texto } : {}, salvas: novas.length }, 400);
       return ir(varias === null ? `/listas/${ultima}` : '/listas');
     }],
-    ['POST', /^\/listas\/na-hora$/, async (req) => { const loja = exigirLoja(req); db.responderNaHora(loja.id, (await formulario(req)).has('na_hora')); return ir('/listas'); }],
+    ['POST', /^\/listas\/na-hora$/, async (req) => { const loja = exigirLoja(req); const form = await formulario(req); db.responderNaHora(loja.id, form.has('na_hora')); return ir(form.has('inicio') ? '/painel' : '/listas'); }],
     ['POST', /^\/listas\/foto$/, async (req) => {
       const loja = exigirLoja(req); limite(`foto:${loja.id}`, 200); const form = await envio(req);
       const [escola, turma] = ['escola', 'turma'].map((k) => umaLinha(String(form.get(k) ?? '')).replace(/[|#\s]+/g, ' ').trim().slice(0, 80));

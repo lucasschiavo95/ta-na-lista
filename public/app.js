@@ -242,6 +242,18 @@ if (avisos) {
   setTimeout(olhar, 800); ligarSom(); mostrarSom();
 }
 
+/** Onde está o desenho, sem a margem branca ou transparente em volta. Com a margem, o logotipo aparece minúsculo no topo da página.
+ * Fundo de outra cor faz parte do logotipo e fica como veio. */
+function semMargem(img) {
+  const e = Math.min(1, 512 / Math.max(img.width, img.height)); const w = Math.max(1, Math.round(img.width * e)); const h = Math.max(1, Math.round(img.height * e));
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext('2d'); c.drawImage(img, 0, 0, w, h); const { data } = c.getImageData(0, 0, w, h);
+  const vazio = (i) => data[i + 3] < 12 || (data[i] > 244 && data[i + 1] > 244 && data[i + 2] > 244);
+  let [x0, y0, x1, y1] = [w, h, -1, -1];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!vazio((y * w + x) * 4)) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) return [0, 0, img.width, img.height];
+  const folga = Math.round(Math.max(x1 - x0, y1 - y0) * 0.03) + 1; x0 = Math.max(0, x0 - folga); y0 = Math.max(0, y0 - folga); x1 = Math.min(w, x1 + 1 + folga); y1 = Math.min(h, y1 + 1 + folga);
+  return [x0 / e, y0 / e, Math.min(img.width, x1 / e) - x0 / e, Math.min(img.height, y1 / e) - y0 / e];
+}
 /* Cara da loja: a amostra muda na hora, e o logotipo é diminuído antes de enviar. */
 const aparencia = $('[data-aparencia]');
 if (aparencia) {
@@ -252,9 +264,9 @@ if (aparencia) {
     if (e.target.name === 'sem_logo') for (const i of $$('img', previa)) i.hidden = e.target.checked;
     if (e.target !== arquivo || !arquivo.files[0]) return;
     try {
-      const img = await createImageBitmap(arquivo.files[0]); const escala = Math.min(1, 512 / Math.max(img.width, img.height));
-      const tela = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(img.width * escala)), height: Math.max(1, Math.round(img.height * escala)) });
-      tela.getContext('2d').drawImage(img, 0, 0, tela.width, tela.height);
+      const img = await createImageBitmap(arquivo.files[0]); const [x, y, w, h] = semMargem(img); const escala = Math.min(1, 512 / Math.max(w, h));
+      const tela = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(w * escala)), height: Math.max(1, Math.round(h * escala)) });
+      tela.getContext('2d').drawImage(img, x, y, w, h, 0, 0, tela.width, tela.height);
       const blob = await new Promise((ok) => { tela.toBlob(ok, 'image/png'); });
       const pronto = new DataTransfer(); pronto.items.add(new File([blob], 'logotipo.png', { type: 'image/png' })); arquivo.files = pronto.files;
       for (const i of $$('img', previa)) i.remove();
