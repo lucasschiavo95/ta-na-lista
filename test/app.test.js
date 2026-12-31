@@ -84,7 +84,7 @@ test('teste grátis: três envios, corrigir não gasta outro, e o preço digitad
   assert.equal((await ana.post(`/painel/p/${ids[0]}/enviar`, { eco0: '11' })).headers.get('location'), `/painel/p/${ids[0]}`);
   assert.equal((await ana.post(`/painel/p/${ids[3]}/enviar`, { eco0: '12' })).headers.get('location'), '/plano');
   assert.equal(a.db.pedido(ids[3]).etapa, 'orcar'); assert.equal(a.db.pedido(ids[3]).itens[0].eco, 1200);
-  assert.match(await ana.texto(`/painel/p/${ids[3]}`), /ativar o plano/);
+  const semSaldo = await ana.texto(`/painel/p/${ids[3]}`); assert.match(semSaldo, /ativar o plano/); assert.match(semSaldo, /value="enviar">Ativar o plano</); assert.doesNotMatch(semSaldo, />Enviar orçamento</); assert.ok(semSaldo.indexOf('orçamentos grátis') < semSaldo.indexOf('data-montar'), 'o aviso vem antes dos preços');
 
   await ana.post('/plano/pagar'); await ana.post('/plano/pagar');
   assert.equal(a.pix.criados, 1, 'não cobra duas vezes');
