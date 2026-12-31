@@ -1,4 +1,4 @@
-import { centavos, reais } from './logica.js';
+import { centavos, precoValido, reais } from './logica.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -47,6 +47,16 @@ for (const c of $$('input[type=tel]')) {
   const conferir = () => { const d = c.value.replace(/\D/g, '').replace(/^(55|0)(?=\d{10,11}$)/, ''); c.setCustomValidity(!c.value.trim() || /^[1-9]\d{9,10}$/.test(d) ? '' : 'Use o DDD e o número. Exemplo: (11)\u00a095555-0100.'); };
   c.addEventListener('input', conferir); conferir();
 }
+// Preço que não dá para entender avisa na hora, em vez de sumir ou virar outro valor.
+for (const c of $$('input[inputmode=decimal]')) {
+  const conferir = () => c.setCustomValidity(precoValido(c.value) ? '' : 'Escreva só o número, como 12,90.');
+  c.addEventListener('input', conferir); conferir();
+}
+// O endereço errado só aparece no dia em que a pessoa esquece a senha.
+for (const c of $$('input[type=email]')) {
+  const conferir = () => { const [, casa = ''] = c.value.trim().toLowerCase().split('@'); c.setCustomValidity(casa && !/\.[a-z]{2,}$/.test(casa) ? 'Faltou o final do e-mail, como .com ou .com.br.' : /^(gmail|hotmail|outlook|yahoo|icloud)\.(con|co|cm|cmo|om|comm)$|^(gmial|gmai|gamil|hotmial|hotmal|outlok)\./.test(casa) ? `Confira o final do e-mail: ${casa}.` : ''); };
+  c.addEventListener('input', conferir); conferir();
+}
 // O aviso aparece ao lado do campo, em português, quando a pessoa sai dele ou tenta enviar. Some assim que ela corrige.
 const motivo = (c) => {
   const v = c.validity;
@@ -59,7 +69,7 @@ const motivo = (c) => {
 const avisar = (c) => {
   const id = `${c.id || c.name}-erro`; let e = document.getElementById(id); const dicas = (c.getAttribute('aria-describedby') ?? '').split(' ').filter((d) => d && d !== id);
   if (c.validity.valid) { e?.remove(); c.removeAttribute('aria-invalid'); if (dicas.length) c.setAttribute('aria-describedby', dicas.join(' ')); else c.removeAttribute('aria-describedby'); return; }
-  if (!e) { e = document.createElement('p'); e.id = id; e.className = 'erro-campo'; (c.closest('.visor') ?? (c.closest('.item') ? c.closest('.item').lastElementChild : c)).after(e); }
+  if (!e) { e = document.createElement('p'); e.id = id; e.className = 'erro-campo'; const linha = c.closest('.precos'); if (linha) linha.append(e); else (c.closest('.visor') ?? (c.closest('.item') ? c.closest('.item').lastElementChild : c)).after(e); }
   e.textContent = motivo(c); c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', [...dicas, id].join(' '));
 };
 let primeiro = null;
@@ -96,7 +106,7 @@ if (rascunho) {
   }
   // O botão diz quantos itens vão no pedido, e o número muda a cada item riscado.
   const botao = $('[data-contar]', rascunho); const semNumero = botao.textContent;
-  const contar = () => { const q = $$('.item [type=checkbox]:not(:checked)', rascunho).length; botao.textContent = q ? `${botao.dataset.contar} ${q} ${q === 1 ? 'item' : 'itens'}` : semNumero; };
+  const contar = () => { const q = $$('.item:not([data-acabou]) [type=checkbox]:not(:checked)', rascunho).length; botao.textContent = q ? `${botao.dataset.contar} ${q} ${q === 1 ? 'item' : 'itens'}` : semNumero; };
   contar(); rascunho.addEventListener('change', contar);
   rascunho.addEventListener('submit', () => { try { sessionStorage.removeItem(chave); } catch { /* idem */ } });
 }
@@ -400,7 +410,7 @@ if (aviso) { aviso.scrollIntoView({ block: 'center' }); $('[autofocus]')?.focus(
 for (const q of $$('[data-pdf]')) {
   const entrada = $('input[type=file]', q); const aviso = $('[role=status]', q); const campo = $(`#${q.dataset.pdf}`); const escolha = $('.turmas', q); const varias = 'varias' in q.dataset; q.hidden = false;
   const PORQUE = { foto: 'é uma foto, sem texto para copiar. Digite os itens, ou copie com o Google Lens', vazio: 'não tem itens que o site reconheça. Copie o texto e cole abaixo', senha: 'pede senha para abrir', grande: 'é grande demais', erro: 'não abriu' };
-  const escrever = (texto) => { campo.value = texto; campo.dispatchEvent(new Event('input', { bubbles: true })); campo.focus({ preventScroll: true }); campo.scrollTop = 0; campo.scrollIntoView({ block: 'center' }); };
+  const escrever = (texto) => { campo.value = texto; campo.rows = Math.min(16, Math.max(campo.rows, texto.split('\n').length + 2)); campo.dispatchEvent(new Event('input', { bubbles: true })); campo.focus({ preventScroll: true }); campo.scrollTop = 0; campo.scrollIntoView({ block: 'center' }); };
   const conta = (k, um, dois) => `${k} ${k === 1 ? um : dois}`;
   const umaSo = (l) => {
     let texto = ''; for (const linha of l.linhas) { if (texto.length + linha.length > 5900) break; texto += `${linha}\n`; }

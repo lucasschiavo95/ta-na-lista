@@ -389,6 +389,8 @@ Responda só com JSON, neste formato:
 Catálogo:
 ${CATALOGO.map((i) => `${i.id}: ${i.nome}`).join('\n')}`;
 
+/** Preço digitado num campo. Aqui não se adivinha: "1O,90", com a letra O, viraria R$ 1,90 no orçamento da família. Vazio também não é erro. */
+export const precoValido = (texto) => { const t = String(texto ?? '').trim(); return !t || (/^(R\$\s*)?(\d{1,5}([.,]\d{1,2})?|\d{1,2}\.\d{3},\d{1,2})$/i.test(t) && centavos(t) !== null); };
 /** "12,90", "R$ 1.234,5" e "12.9" viram centavos. Vazio ou inválido vira null. */
 export function centavos(texto) {
   const t = String(texto ?? '').replace(/[^\d.,]/g, '');

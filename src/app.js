@@ -6,7 +6,7 @@ import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, lerListas, doPreco, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
+import { centavos, codigoPara, precoValido, lerListas, doPreco, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
 import { MAX_LINHAS, lerPlanilha, procurarNaPlanilha } from './tabela.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
@@ -275,11 +275,14 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     const precos = db.precos(loja.id);
     return page(views.pedidoDaLoja({ config, loja, p, precos, arquivos: db.arquivos(p.id), link: `${base(req)}/p/${p.id}`, erro }), status);
   }
+  /** O preço de um campo. O que não dá para entender não vira preço: fica o que já valia. */
+  const lerPreco = (form, campo, antes = null) => (precoValido(form.get(campo)) ? centavos(form.get(campo)) : antes);
+  const naoLidos = (form) => [...form].filter(([k, v]) => /^(eco|comp):/.test(k) && !precoValido(v)).length;
   /** Aplica ao pedido o que a papelaria digitou. */
   function aplicarPrecos(p, form, precos) {
     p.itens.forEach((i, x) => {
       if (i.tenho || !form.has(`eco${x}`)) return;
-      const [eco, comp] = [centavos(form.get(`eco${x}`)), centavos(form.get(`comp${x}`))];
+      const [eco, comp] = [lerPreco(form, `eco${x}`, i.eco), lerPreco(form, `comp${x}`, i.comp)];
       const mexeuNoPreco = eco !== i.eco || comp !== i.comp;
       const nome = umaLinha(form.get(`nome${x}`)).slice(0, 120);
       i.qtd = quantidade(form.get(`qtd${x}`), i.qtd);
@@ -600,11 +603,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return ir(`/listas?escola=${encodeURIComponent(escola)}`);
     }],
     ['GET', /^\/listas\/novidades$/, (req) => json({ atual: views.assinaturaDeLeituras(db.leiturasDeLista(exigirLoja(req).id)) })],
-    ['GET', /^\/listas\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.precosQueFaltam({ config, loja, salvo: url.searchParams.has('salvo'), faltam: faltandoPreco(loja.id) })); }],
+    ['GET', /^\/listas\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.precosQueFaltam({ config, loja, salvo: url.searchParams.has('salvo'), confira: Number(url.searchParams.get('confira')) || 0, faltam: faltandoPreco(loja.id) })); }],
     ['POST', /^\/listas\/precos$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req);
-      db.guardarPrecos(loja.id, faltandoPreco(loja.id).map(({ codigo, nome }) => [codigo, { nome, eco: centavos(form.get(`eco:${codigo}`)), comp: centavos(form.get(`comp:${codigo}`)), falta: form.has(`falta:${codigo}`) }]).filter(([, v]) => v.eco !== null || v.comp !== null || v.falta));
-      return ir(faltandoPreco(loja.id).length ? '/listas/precos?salvo' : '/listas?precos');
+      db.guardarPrecos(loja.id, faltandoPreco(loja.id).map(({ codigo, nome }) => [codigo, { nome, eco: lerPreco(form, `eco:${codigo}`), comp: lerPreco(form, `comp:${codigo}`), falta: form.has(`falta:${codigo}`) }]).filter(([, v]) => v.eco !== null || v.comp !== null || v.falta));
+      return ir(faltandoPreco(loja.id).length ? `/listas/precos?salvo${naoLidos(form) ? `&confira=${naoLidos(form)}` : ''}` : '/listas?precos');
     }],
     ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => telaLista(req, exigirLoja(req), id, { salvo: url.searchParams.has('salvo'), copiada: url.searchParams.has('copiada') })],
     // A lista do 5º ano quase sempre é a do 4º com duas ou três mudanças.
@@ -625,13 +628,13 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['POST', /^\/listas\/([\w-]+)\/apagar$/, (req, id) => { db.apagarLista(exigirLoja(req).id, id); return ir('/listas'); }],
 
-    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), nasListas: codigosDasListas(loja.id), salvo: url.searchParams.has('salvo'), ...(url.searchParams.has('salvo') && { listas: db.listas(loja.id).length, faltam: faltandoPreco(loja.id).length }) })); }],
+    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), nasListas: codigosDasListas(loja.id), salvo: url.searchParams.has('salvo'), confira: Number(url.searchParams.get('confira')) || 0, ...(url.searchParams.has('salvo') && { listas: db.listas(loja.id).length, faltam: faltandoPreco(loja.id).length }) })); }],
     ['POST', /^\/precos$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id);
       db.guardarPrecos(loja.id, Object.entries(precos).filter(([c]) => form.has(`eco:${c}`))
-        .map(([c, v]) => [c, { nome: v.nome, eco: centavos(form.get(`eco:${c}`)), comp: centavos(form.get(`comp:${c}`)), falta: form.has(`falta:${c}`) }])
+        .map(([c, v]) => [c, { nome: v.nome, eco: lerPreco(form, `eco:${c}`, v.eco), comp: lerPreco(form, `comp:${c}`, v.comp), falta: form.has(`falta:${c}`) }])
         .filter(([c, v]) => v.eco !== precos[c].eco || v.comp !== precos[c].comp || v.falta !== precos[c].falta));
-      return ir('/precos?salvo');
+      return ir(`/precos?salvo${naoLidos(form) ? `&confira=${naoLidos(form)}` : ''}`);
     }],
     ['GET', /^\/precos\/marcas$/, (req) => { const loja = exigirLoja(req); return page(views.marcas({ config, loja, precos: db.precos(loja.id) })); }],
     ['POST', /^\/precos\/marcas$/, async (req) => {
@@ -653,7 +656,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         const usadas = new Set(faltam.flatMap((i) => i.de.map((d) => d.nome))); lido.outros = lido.outros.filter((o) => !usadas.has(o.nome));
         if (form.get('acao') !== 'guardar') return page(views.conferirTabela({ config, loja, lido, faltam, colado, precos, nasListas }));
         const novos = [...faltam, ...lido.grupos].filter((g) => !form.has(`fora:${g.codigo}`)).map((g) => {
-          const [antes, eco, comp] = [precos[g.codigo], centavos(form.get(`eco:${g.codigo}`)), centavos(form.get(`comp:${g.codigo}`))];
+          const [antes, eco, comp] = [precos[g.codigo], lerPreco(form, `eco:${g.codigo}`, precos[g.codigo]?.eco ?? null), lerPreco(form, `comp:${g.codigo}`, precos[g.codigo]?.comp ?? null)];
           // Marca que a planilha não diz: a que a loja escreveu continua valendo se o preço é o mesmo.
           const marcaDo = (o, valor) => g.marcas[o] || (antes?.[o] === valor ? antes?.marcas?.[o] : '') || '';
           return [g.codigo, { nome: antes?.nome ?? g.nome, eco, comp, marcas: { eco: marcaDo('eco', eco), comp: marcaDo('comp', comp) } }];

@@ -56,3 +56,27 @@ test('loja com um preço só: a família vê um total, e não duas opções igua
   assert.equal((await a.visita.post(`/p/${id}/confirmar`, { versao: a.db.pedido(id).enviado_em })).status, 303); assert.equal(a.db.pedido(id).etapa, 'separar'); assert.match(await ana.texto('/painel'), /1 pedido para separar/);
   await ana.post('/precos', { 'eco:estojo': '10', 'comp:estojo': '30' }); const dois = await a.visita.texto(`/p/${await pedir()}`); assert.equal((dois.match(/data-todos/g) ?? []).length, 2); assert.match(dois, /Escolha uma opção/); a.close();
 });
+
+test('preço que não dá para entender não vira outro preço, e não apaga o que já valia', async () => {
+  const { precoValido } = await import('../src/logica.js');
+  for (const v of ['', '12', '12,9', '12.90', 'R$ 12,90', 'r$12,90', '1.234,50', ' 7 ', '349,90']) assert.equal(precoValido(v), true, v);
+  for (const v of ['doze reais', '1O,90', '-5', '0', '0,00', '12,999', '1.234', '12,90 cada', '10/20', '999999']) assert.equal(precoValido(v), false, v);
+  const a = await subir({ leitor: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Escola Sol | 3º ano\n2 lápis pretos\n1 estojo' });
+  const onde = (await ana.post('/listas/precos', { 'eco:estojo': '1O,90', 'eco:lapis-preto': '1,50' })).headers.get('location'); assert.equal(onde, '/listas/precos?salvo&confira=1'); const t = await ana.texto(onde); assert.match(t, /1 preço não foi entendido/); assert.match(t, /Só mais 1 item/); assert.doesNotMatch(t, /Continue quando quiser/);
+  assert.equal(a.db.precos(ana.id).estojo.eco, null); await ana.post('/precos', { 'eco:estojo': '10,90', 'comp:estojo': '' });
+  const dois = (await ana.post('/precos', { 'eco:estojo': 'dez', 'comp:estojo': '30' })).headers.get('location'); assert.equal(dois, '/precos?salvo&confira=1'); assert.match(await ana.texto(dois), /ficou como estava/); assert.deepEqual([a.db.precos(ana.id).estojo.eco, a.db.precos(ana.id).estojo.comp], [1090, 3000]);
+  await ana.post('/precos', { 'eco:estojo': '', 'comp:estojo': '30' }); assert.equal(a.db.precos(ana.id).estojo.eco, null, 'apagar o campo ainda apaga o preço'); a.close();
+});
+
+test('na tela: o preço errado é avisado ao lado, o e-mail sem final também, e o botão conta só o que a loja tem', async () => {
+  const a = await subir({ leitor: null, payments: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Escola Sol | 3º ano\n2 lápis pretos\n1 estojo\n1 livro de inglês Happy Kids 3' });
+  const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {});
+  try {
+    const c = await navegador.newContext({ viewport: { width: 320, height: 640 } }); const i = ana.cookie.indexOf('='); await c.addCookies([{ name: ana.cookie.slice(0, i), value: ana.cookie.slice(i + 1), url: a.base }]); const p = await c.newPage(); p.setDefaultTimeout(8000);
+    await p.goto(`${a.base}/listas/precos`); const estojo = p.locator('[name="eco:estojo"]'); await estojo.fill('1O,90'); await p.fill('[name="eco:lapis-preto"]', '1,50'); await p.locator('[name^="falta:"]').last().check(); await p.click('text=Salvar preços');
+    await p.locator('.erro-campo', { hasText: 'Escreva só o número' }).waitFor(); assert.match(p.url(), /precos$/, 'não enviou'); assert.equal(await estojo.getAttribute('aria-invalid'), 'true'); assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320);
+    await estojo.fill('10,90'); assert.equal(await p.locator('.erro-campo').count(), 0); await p.click('text=Salvar preços'); await p.waitForURL(/listas\?precos$/); assert.equal(a.db.precos(ana.id).estojo.eco, 1090);
+    await ana.post('/listas/na-hora', { na_hora: '1' }); const f = await (await navegador.newContext({ viewport: { width: 390, height: 844 } })).newPage(); await f.goto(`${a.base}/l/${ana.slug}`); await f.click('button:has-text("3º ano")'); await f.locator('text=Pedir orçamento de 2 itens').waitFor(); await f.locator('text=Com item a mais, a papelaria confere').waitFor();
+    await f.goto(`${a.base}/criar-conta`); await f.fill('[name=email]', 'neide@gmail'); await f.fill('[name=nome]', 'Neide'); await f.locator('.erro-campo', { hasText: 'Faltou o final' }).waitFor(); await f.fill('[name=email]', 'neide@gmail.con'); await f.locator('.erro-campo', { hasText: 'gmail.con' }).waitFor(); await f.fill('[name=email]', 'neide@loja.com.br'); assert.equal(await f.locator('.erro-campo').count(), 0);
+  } finally { await navegador.close(); a.close(); }
+});
