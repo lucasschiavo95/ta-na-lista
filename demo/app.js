@@ -127,8 +127,8 @@ const somaDosPedidos = () => { const enviados = S.pedidos.filter((p) => ['enviad
   return `<dl class="resumo"><div><dt>Enviados</dt><dd>${enviados.length}</dd></div><div><dt>Viraram pedido</dt><dd>${fechados.length}</dd></div><div><dt>Soma</dt><dd>${reais(fechados.reduce((t, p) => t + total(p, escolhido(p)), 0))}</dd></div></dl>`; };
 function pedidos() {
   const grupos = [['orcar', 'Para orçar', 'Nenhuma lista esperando.'], ['separar', 'Para separar', 'Nada para separar.'], ['enviado', 'Esperando a família', 'Nenhum orçamento em aberto.'], ['pronto', 'Prontos para retirada', '']];
-  const orcar = S.pedidos.filter((p) => p.etapa === 'orcar').length;
-  return `<p class="quem">${nomeDaLoja()}</p>${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : 'Tudo orçado')}<div class="acoes solta"><button type="button" data-a="balcao">Atender no balcão</button></div>${somaDosPedidos()}${grupos.map(([e, titulo, vazio]) => {
+  const [orcar, esperam] = ['orcar', 'separar'].map((e) => S.pedidos.filter((p) => p.etapa === e).length);
+  return `<p class="quem">${nomeDaLoja()}</p>${topo(orcar ? `${n(orcar, 'lista esperando', 'listas esperando')} orçamento` : esperam ? `${n(esperam, 'pedido', 'pedidos')} para separar` : 'Tudo orçado')}<div class="acoes solta"><button type="button" data-a="balcao">Atender no balcão</button></div>${somaDosPedidos()}${grupos.map(([e, titulo, vazio]) => {
     const lista = S.pedidos.filter((p) => p.etapa === e);
     if (!lista.length && !vazio) return '';
     return `<h3>${titulo}${lista.length ? ` <span class="conta">${lista.length}</span>` : ''}</h3>${lista.length ? `<ul class="fichas">${lista.map((p) => { const falta = semPreco(p).length; return `<li><button type="button" class="pedido ${e}" data-a="abrir" data-id="${p.id}"><b>${esc(p.familia)}</b>${p.origem ? `<span>${esc(p.origem)}</span>` : ''}<small>${n(orcaveis(p).length, 'item', 'itens')}${e === 'orcar' ? `, ${falta ? `${falta} sem preço` : 'todos com preço'}` : ''}</small><strong>${e === 'orcar' ? 'Orçar' : reais(total(p, escolhido(p)))}</strong></button></li>`; }).join('')}</ul>` : `<p class="vaga" style="color:#fff">${vazio}</p>`}`;

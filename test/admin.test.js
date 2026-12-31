@@ -72,7 +72,8 @@ test('etapas da montagem, e cada botão abre a loja na tela certa', async () => 
   assert.equal(await linha(), 'Agora: cadastrar as listas'); const e = await entrar(id); assert.equal(e.para, '/listas');
   await e.post('/listas', { varias: '# A | 1º\n1 tesoura\n1 estojo' }); assert.equal(await linha(), 'Agora: 2 itens sem preço');
   assert.match(await adm.texto(`/admin/${id}`), /name="para" value="\/listas\/precos"/); assert.match(await adm.texto(`/admin/${id}`), /wa\.me\/5511955550100\?text=/);
-  await e.post('/listas/precos', { 'eco:tesoura': '5', 'eco:estojo': '9' }); assert.equal(await linha(), 'Agora: pôr logotipo, cor e horário');
+  await e.post('/listas/precos', { 'eco:tesoura': '5', 'eco:estojo': '9' }); assert.equal(await linha(), 'Agora: ligar a resposta na hora');
+  assert.equal((await entrar(id, '/listas#na-hora')).para, '/listas#na-hora'); await e.post('/listas/na-hora', { na_hora: '1' }); assert.equal(await linha(), 'Agora: pôr logotipo, cor e horário');
   a.db.mudarCor(id, 'verde'); assert.equal(await linha(), 'Agora: receber o pagamento'); a.db.liberarPlano(id, Date.now() + 1e9); assert.equal(await linha(), 'Pronta para entregar');
   assert.equal((await entrar(id, '/plano')).para, '/plano'); assert.equal((await entrar(id, 'https://mau.com')).para, '/listas', 'só telas da loja');
   assert.match(await e.texto('/listas'), new RegExp(`Você está montando <strong>.*href="/admin/${id}"`)); assert.equal((await e.post('/sair')).headers.get('location'), `/admin/${id}`);

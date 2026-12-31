@@ -304,6 +304,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     return db.guardarListas(loja.id, novas);
   }
   const comFotos = (p) => p && { ...p, arquivos: db.arquivos(p.id) };
+  const codigosDasListas = (lojaId) => new Set(db.listas(lojaId).flatMap((l) => l.itens.map((i) => i.codigo)));
   /** Os itens das listas que ainda não têm preço, uma vez cada, começando pelos que travam mais listas. */
   function faltandoPreco(lojaId) {
     const precos = db.precos(lojaId); const vistos = new Map();
@@ -569,7 +570,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Listas das escolas */
-    ['GET', /^\/listas$/, (req, _, __, url) => telaListas(exigirLoja(req), { v: { escola: umaLinha(url.searchParams.get('escola')).slice(0, 80) } })],
+    ['GET', /^\/listas$/, (req, _, __, url) => telaListas(exigirLoja(req), { precosSalvos: url.searchParams.has('precos'), v: { escola: umaLinha(url.searchParams.get('escola')).slice(0, 80) } })],
     ['POST', /^\/listas$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req); const varias = form.get('varias');
       const [escola, turma] = lerTitulo(form); const texto = (form.get('itens') ?? '').slice(0, 6000);
@@ -599,11 +600,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return ir(`/listas?escola=${encodeURIComponent(escola)}`);
     }],
     ['GET', /^\/listas\/novidades$/, (req) => json({ atual: views.assinaturaDeLeituras(db.leiturasDeLista(exigirLoja(req).id)) })],
-    ['GET', /^\/listas\/precos$/, (req) => { const loja = exigirLoja(req); return page(views.precosQueFaltam({ config, loja, faltam: faltandoPreco(loja.id) })); }],
+    ['GET', /^\/listas\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.precosQueFaltam({ config, loja, salvo: url.searchParams.has('salvo'), faltam: faltandoPreco(loja.id) })); }],
     ['POST', /^\/listas\/precos$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req);
-      db.guardarPrecos(loja.id, faltandoPreco(loja.id).map(({ codigo, nome }) => [codigo, { nome, eco: centavos(form.get(`eco:${codigo}`)), comp: centavos(form.get(`comp:${codigo}`)) }]).filter(([, v]) => v.eco !== null || v.comp !== null));
-      return ir(faltandoPreco(loja.id).length ? '/listas/precos' : '/listas');
+      db.guardarPrecos(loja.id, faltandoPreco(loja.id).map(({ codigo, nome }) => [codigo, { nome, eco: centavos(form.get(`eco:${codigo}`)), comp: centavos(form.get(`comp:${codigo}`)), falta: form.has(`falta:${codigo}`) }]).filter(([, v]) => v.eco !== null || v.comp !== null || v.falta));
+      return ir(faltandoPreco(loja.id).length ? '/listas/precos?salvo' : '/listas?precos');
     }],
     ['GET', /^\/listas\/([\w-]+)$/, (req, id, _, url) => telaLista(req, exigirLoja(req), id, { salvo: url.searchParams.has('salvo'), copiada: url.searchParams.has('copiada') })],
     // A lista do 5º ano quase sempre é a do 4º com duas ou três mudanças.
@@ -624,7 +625,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['POST', /^\/listas\/([\w-]+)\/apagar$/, (req, id) => { db.apagarLista(exigirLoja(req).id, id); return ir('/listas'); }],
 
-    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), salvo: url.searchParams.has('salvo'), ...(url.searchParams.has('salvo') && { listas: db.listas(loja.id).length, faltam: faltandoPreco(loja.id).length }) })); }],
+    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), nasListas: codigosDasListas(loja.id), salvo: url.searchParams.has('salvo'), ...(url.searchParams.has('salvo') && { listas: db.listas(loja.id).length, faltam: faltandoPreco(loja.id).length }) })); }],
     ['POST', /^\/precos$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id);
       db.guardarPrecos(loja.id, Object.entries(precos).filter(([c]) => form.has(`eco:${c}`))
@@ -645,7 +646,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const lido = lerPlanilha(colado, form.has('col_nome') ? { nome: coluna('col_nome'), eco: coluna('col_eco'), comp: coluna('col_comp') } : null);
       if (!lido.simples) {
         if (lido.demais) throw new HttpError(400, 'Tabela grande demais', `Cole até ${MAX_LINHAS.toLocaleString('pt-BR')} linhas de cada vez. Se der, só as de papelaria.`);
-        const nasListas = new Set(db.listas(loja.id).flatMap((l) => l.itens.map((i) => i.codigo)));
+        const nasListas = codigosDasListas(loja.id);
         lido.grupos.sort((x, y) => nasListas.has(y.codigo) - nasListas.has(x.codigo));
         const lidos = new Set(lido.grupos.map((g) => g.codigo));
         const faltam = procurarNaPlanilha(faltandoPreco(loja.id).filter((i) => !lidos.has(i.codigo)).slice(0, 300), [...lido.outros, ...lido.grupos.flatMap((g) => g.de)]);
@@ -665,7 +666,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const { linhas, erros } = lido;
       if (Object.keys(precos).length + linhas.length > 3000) throw new HttpError(400, 'Tabela grande demais', 'Cole até 3.000 produtos, só os de material escolar.');
       db.guardarPrecos(loja.id, linhas.map(({ nome, eco, comp }) => { const c = codigoPara(nome, precos); return [c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, nome), eco, comp }]; }));
-      return erros.length || !linhas.length ? page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), erros: erros.length ? erros : ['Nenhum preço encontrado.'], colado: erros.join('\n') }), 400) : ir('/precos?salvo');
+      return erros.length || !linhas.length ? page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), nasListas: codigosDasListas(loja.id), erros: erros.length ? erros : ['Nenhum preço encontrado.'], colado: erros.join('\n') }), 400) : ir('/precos?salvo');
     }],
     ['GET', /^\/divulgar$/, (req) => { const loja = exigirLoja(req); return page(views.divulgar({ config, loja, link: `${base(req)}/l/${loja.slug}` })); }],
     ['GET', /^\/divulgar\/cartaz$/, (req) => { const loja = exigirLoja(req); return page(views.cartaz({ config, loja, link: `${base(req)}/l/${loja.slug}` })); }],
@@ -771,7 +772,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['POST', /^\/admin\/([\w-]+)\/montar$/, async (req, id) => {
       lojaEmMontagem(req, id); const para = (await formulario(req)).get('para');
-      return abrirSessao(id, 1, ['/painel', '/listas/precos', '/precos', '/loja', '/divulgar', '/plano'].includes(para) ? para : '/listas');
+      return abrirSessao(id, 1, ['/painel', '/listas/precos', '/listas#na-hora', '/precos', '/loja', '/divulgar', '/plano'].includes(para) ? para : '/listas');
     }],
     ['POST', /^\/admin\/([\w-]+)\/apagar$/, (req, id) => {
       const loja = lojaEmMontagem(req, id);

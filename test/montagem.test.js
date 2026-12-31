@@ -46,7 +46,7 @@ test('preços que faltam: uma vez cada, por importância, e a resposta do WhatsA
   await ana.post('/precos', { 'eco:tesoura': '5', 'comp:tesoura': '' });
   const t = await ana.texto('/listas/precos'); assert.match(t, /3 listas/); assert.doesNotMatch(t, /name="eco:tesoura"/);
   const codigos = [...t.matchAll(/name="eco:([^"]+)"/g)].map((m) => m[1]); assert.equal(new Set(codigos).size, codigos.length); assert.match(codigos[0], /globo/);
-  assert.equal((await ana.post('/listas/precos', { [`eco:${codigos[0]}`]: '59,90', 'eco:intruso': '1' })).headers.get('location'), '/listas/precos');
+  assert.equal((await ana.post('/listas/precos', { [`eco:${codigos[0]}`]: '59,90', 'eco:intruso': '1' })).headers.get('location'), '/listas/precos?salvo');
   assert.equal(a.db.precos(ana.id)[codigos[0]].eco, 5990); assert.equal(a.db.precos(ana.id).intruso, undefined);
   const mensagem = (await ana.texto('/listas/precos')).match(/<textarea id="copia"[^>]*>([^<]+)/)[1];
   const resposta = mensagem.split('\n').map((l, i) => (i ? `${l} ${i}0 / ${i}5,50` : l)).join('\n');

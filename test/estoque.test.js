@@ -26,7 +26,7 @@ test('produto em falta sai do orçamento na hora, sem perder o preço nem sair d
   await faltar(tesoura); assert.equal(a.db.precos(ana.id)[tesoura].falta, true); assert.equal(a.db.precos(ana.id)[tesoura].eco, 2000);
   assert.match(await ana.texto('/precos'), /1 produto em falta fica/);
 
-  const rascunho = await comecar(); assert.equal((await a.visita.texto(`/p/${rascunho}`)).match(/Em falta na papelaria agora/g).length, 1, 'a família fica sabendo antes de pedir');
+  const rascunho = await comecar(); assert.equal((await a.visita.texto(`/p/${rascunho}`)).match(/A papelaria não tem este item agora/g).length, 1, 'a família fica sabendo antes de pedir');
   const id = await pedir(); const p = a.db.pedido(id); assert.equal(p.etapa, 'enviado', 'continua respondendo na hora');
   assert.deepEqual(p.itens.map((i) => Boolean(i.falta)), [false, true, false]); assert.equal(p.itens.some((i) => 'acabou' in i), false);
   const t = await a.visita.texto(`/p/${id}`); assert.match(t, /A papelaria não tem: Tesoura/); assert.match(t, /50,00/, '2 × 10 + 30, sem a tesoura');

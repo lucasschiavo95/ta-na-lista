@@ -31,3 +31,28 @@ test('o logotipo perde a margem branca, um de fundo colorido fica inteiro, e as 
   }
   await navegador.close(); a.close();
 });
+
+test('item que a loja não vende não trava a lista, e a família fica sabendo', async () => {
+  const a = await subir({ leitor: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Escola Sol | 3º ano\n2 lápis pretos\n1 estojo\n1 livro de inglês Happy Kids 3' });
+  assert.match(await ana.texto('/painel'), /Agora, os preços/); assert.doesNotMatch(await ana.texto('/painel'), /Pronto para receber/);
+  const livro = a.db.listas(ana.id)[0].itens.find((i) => /ingl/.test(i.nome)).codigo; assert.match(await ana.texto('/listas/precos'), /Não vendo/);
+  const meio = (await ana.post('/listas/precos', { 'eco:lapis-preto': '1,50' })).headers.get('location'); assert.equal(meio, '/listas/precos?salvo'); assert.match(await ana.texto(meio), /Continue quando quiser/);
+  const fim = (await ana.post('/listas/precos', { 'eco:estojo': '14,90', [`falta:${livro}`]: '1' })).headers.get('location'); assert.equal(fim, '/listas?precos');
+  const tela = await ana.texto(fim); assert.match(tela, /A lista está pronta/); assert.match(tela, /href="#na-hora"/); assert.match(await ana.texto('/painel'), /Pronto para receber listas/);
+  await ana.post('/listas/na-hora', { na_hora: '1' }); assert.match(await ana.texto(fim), /Mandar o link para as famílias/);
+  assert.match(await ana.texto('/precos'), new RegExp(`name="falta:${livro}" value="1" checked`), 'dá para desfazer em Preços'); a.close();
+});
+
+test('em Preços, os produtos sem uso ficam guardados, e a loja vazia vê todos', async () => {
+  const a = await subir({ leitor: null }); const ana = await a.loja(); assert.match(await ana.texto('/precos'), /<details class="antigos" open><summary>Todos os produtos/);
+  await ana.post('/listas', { varias: '# Escola Sol | 3º ano\n1 estojo' }); const t = await ana.texto('/precos'); const [antes, depois] = t.split('<details class="antigos"');
+  assert.match(antes, /eco:estojo"/); assert.doesNotMatch(antes, /eco:tesoura"/); assert.match(depois, /sem preço<\/summary>/); assert.match(depois, /eco:tesoura"/); a.close();
+});
+
+test('loja com um preço só: a família vê um total, e não duas opções iguais', async () => {
+  const a = await subir({ leitor: null }); const ana = await a.loja(); await ana.post('/listas', { varias: '# Escola Sol | 3º ano\n2 lápis pretos\n1 estojo' }); await ana.post('/listas/precos', { 'eco:lapis-preto': '1,50', 'eco:estojo': '10' }); await ana.post('/listas/na-hora', { na_hora: '1' });
+  const pedir = async () => { const onde = (await ana.post('/balcao/lista', { lista: a.db.listas(ana.id)[0].id })).headers.get('location'); await ana.post(onde, { familia: 'Rui' }); return onde.split('/').at(-1); };
+  const id = await pedir(); const t = await a.visita.texto(`/p/${id}`); assert.match(t, /Total<strong>R\$\s13,00/); assert.doesNotMatch(t, /data-todos|Escolha uma opção/); const papel = await ana.texto(`/painel/p/${id}/papel`); assert.doesNotMatch(papel, /Completo/); assert.match(papel, /13,00/);
+  assert.equal((await a.visita.post(`/p/${id}/confirmar`, { versao: a.db.pedido(id).enviado_em })).status, 303); assert.equal(a.db.pedido(id).etapa, 'separar'); assert.match(await ana.texto('/painel'), /1 pedido para separar/);
+  await ana.post('/precos', { 'eco:estojo': '10', 'comp:estojo': '30' }); const dois = await a.visita.texto(`/p/${await pedir()}`); assert.equal((dois.match(/data-todos/g) ?? []).length, 2); assert.match(dois, /Escolha uma opção/); a.close();
+});

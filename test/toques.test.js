@@ -133,7 +133,7 @@ test('em falta, soma dos itens e cópia de lista: legíveis e dentro da tela, do
   const cel = await navegador.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); const [name, value] = ana.cookie.split('='); await cel.addCookies([{ name, value, url: a.base }]); const p = await cel.newPage();
   await p.goto(`${a.base}/precos`); await p.fill('#busca', 'estojo'); await p.locator('.precos:visible label.acabou').first().tap(); await p.click('text=Salvar preços'); await p.waitForURL(/salvo/);
   assert.equal(a.db.precos(ana.id)[l.itens[2].codigo].falta, true); assert.equal(a.db.precos(ana.id)[l.itens[1].codigo].falta, true, 'a busca não desmarca o que está escondido');
-  await p.goto(a.base + rascunho); assert.equal(await p.locator('text=Em falta na papelaria agora').count(), 2);
+  await p.goto(a.base + rascunho); assert.equal(await p.locator('text=A papelaria não tem este item agora').count(), 2);
   await navegador.close(); a.close();
 });
 
@@ -144,7 +144,7 @@ test('administração no celular: criar, trazer listas, montar, voltar e entrega
   const p = await novo({ httpCredentials: { username: 'admin', password: 'senha-bem-comprida' }, hasTouch: true, isMobile: true }); const perguntas = []; p.on('dialog', (d) => { perguntas.push(d.message()); d.accept(); });
   await p.goto(`${a.base}/admin`); await p.fill('#nome', 'Papelaria Girassol'); await p.fill('#whatsapp', '11 95555-0100'); await p.tap('text=Criar e montar'); await p.waitForSelector('h1:has-text("Papelaria Girassol")'); const loja = p.url();
   await p.tap('text=2 turmas'); await p.tap('text=Trazer para a loja'); await p.waitForSelector('text=2 listas entraram na loja');
-  await p.tap('text=Preencher preços'); await p.waitForURL(/listas\/precos/); for (const c of await p.locator('input[name^="eco:"]').all()) await c.fill('5,00'); await p.tap('text=Salvar preços'); await p.waitForURL(/\/listas$/);
+  await p.tap('text=Preencher preços'); await p.waitForURL(/listas\/precos/); for (const c of await p.locator('input[name^="eco:"]').all()) await c.fill('5,00'); await p.tap('text=Salvar preços'); await p.waitForURL(/\/listas\?precos$/);
   await p.tap('text=Voltar à montagem'); await p.waitForURL(loja); await p.waitForSelector('text=As listas têm todos os preços');
   await p.tap('text=Liberar o plano'); await p.waitForSelector('text=Plano liberado por você'); assert.match(perguntas[0], /Liberar o plano/);
   await p.tap('text=Criar link de entrega'); const mensagem = await p.inputValue('#copia'); await p.waitForURL(loja); // recarregar não cria outro link
