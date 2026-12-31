@@ -138,14 +138,18 @@ if (avisado) $('a.avisar').addEventListener('click', async () => {
 /* Espera uma etapa mudar: leitura da foto, orçamento ou Pix. */
 const espera = $('[data-aguardar]');
 if (espera) {
+  let relogio; const mudou = (s) => s.etapa !== espera.dataset.etapa || String(s.mudou ?? '') !== (espera.dataset.mudou ?? '');
   const olhar = async () => {
+    clearTimeout(relogio);
     try {
       const r = await fetch(espera.dataset.aguardar);
-      if (r.status === 404 || (r.ok && (await r.json()).etapa !== espera.dataset.etapa)) return location.reload();
+      if (r.status === 404 || (r.ok && mudou(await r.json()))) return location.reload();
     } catch { /* sem internet: tenta de novo */ }
-    setTimeout(olhar, { orcar: 15_000, separar: 60_000 }[espera.dataset.etapa] ?? 2500);
+    clearTimeout(relogio); relogio = setTimeout(olhar, { orcar: 15_000, separar: 60_000, pronto: 60_000 }[espera.dataset.etapa] ?? 2500);
   };
-  setTimeout(olhar, 1500);
+  relogio = setTimeout(olhar, 1500);
+  // Voltou do WhatsApp ou desbloqueou o celular: confere na hora, sem esperar o relógio.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') olhar(); });
 }
 
 /* Uma leitura de fotos terminou. */

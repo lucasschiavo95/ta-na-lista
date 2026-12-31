@@ -366,7 +366,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return erro ? de(erro) : ir(`/p/${id}`);
     }],
     ['GET', /^\/p\/([\w-]+)$/, (req, id) => { const p = db.pedido(id); return telaFamilia(req, existe(!p?.origem.startsWith('#') && p)); }],
-    ['GET', /^\/p\/([\w-]+)\/status$/, (req, id) => json({ etapa: existe(db.pedido(id)).etapa })],
+    ['GET', /^\/p\/([\w-]+)\/status$/, (req, id) => { const p = existe(db.pedido(id)); return json({ etapa: p.etapa, mudou: p.mudou_em ?? '' }); }],
     ['GET', /^\/p\/([\w-]+)\/arquivo\/(\d)$/, (req, id, k) => {
       const a = existe(db.arquivo(id, Number(k)));
       return { status: 200, type: a.tipo, body: Buffer.from(a.bytes), headers: a.tipo === 'application/pdf' ? { 'content-disposition': 'attachment; filename="lista.pdf"' } : {} };
