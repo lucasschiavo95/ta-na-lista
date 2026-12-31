@@ -46,7 +46,7 @@ Depois acrescente, uma a uma:
 2. Entre em `/admin`, com o usuário `admin` e a sua senha.
 3. Monte uma papelaria de teste e cadastre uma lista real pelo celular, por foto ou colando o texto copiado do papel. Confira itens e quantidades.
 4. Mande o link da papelaria para você mesmo no WhatsApp. Deve aparecer a imagem do Tá na Lista.
-5. No Railway, reinicie o serviço. A papelaria de teste precisa continuar lá.
+5. No Railway, faça um **Redeploy** (reiniciar não basta, porque reaproveita a mesma máquina). A papelaria de teste precisa continuar lá.
 
 ## 5. Ligar o pagamento
 
