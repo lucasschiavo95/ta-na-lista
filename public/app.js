@@ -395,3 +395,33 @@ function ligarBusca(texto = '') {
 // O aviso de erro não pode ficar fora da tela nem atrás da barra fixa. Fica por último, quando a página já tem a altura final.
 const aviso = $$('main [role=alert]').find((e) => e.checkVisibility?.() ?? true);
 if (aviso) { aviso.scrollIntoView({ block: 'center' }); $('[autofocus]')?.focus({ preventScroll: true }); }
+
+/* A lista da escola quase sempre é um PDF com texto. O leitor só é baixado quando alguém escolhe um arquivo. */
+for (const q of $$('[data-pdf]')) {
+  const entrada = $('input[type=file]', q); const aviso = $('[role=status]', q); const campo = $(`#${q.dataset.pdf}`); const escolha = $('.turmas', q); const varias = 'varias' in q.dataset; q.hidden = false;
+  const PORQUE = { foto: 'é uma foto, sem texto para copiar. Digite os itens, ou copie com o Google Lens', vazio: 'não tem itens que o site reconheça. Copie o texto e cole abaixo', senha: 'pede senha para abrir', grande: 'é grande demais', erro: 'não abriu' };
+  const escrever = (texto) => { campo.value = texto; campo.dispatchEvent(new Event('input', { bubbles: true })); campo.focus({ preventScroll: true }); campo.scrollTop = 0; campo.scrollIntoView({ block: 'center' }); };
+  const conta = (k, um, dois) => `${k} ${k === 1 ? um : dois}`;
+  const umaSo = (l) => {
+    let texto = ''; for (const linha of l.linhas) { if (texto.length + linha.length > 5900) break; texto += `${linha}\n`; }
+    for (const [id, valor] of [['escola', l.escola], ['turma', l.turma]]) { const c = $(`#${id}`, q.closest('form')); if (c && !c.value.trim()) c.value = valor; }
+    aviso.textContent = `${conta(l.linhas.length, 'item encontrado', 'itens encontrados')}${l.turma && `, ${l.turma}`}. Confira abaixo e continue.`; escrever(texto.trim());
+  };
+  entrada.addEventListener('change', async () => {
+    const arquivos = [...entrada.files]; if (!arquivos.length) return;
+    escolha.hidden = true; escolha.replaceChildren(); aviso.textContent = arquivos.length > 1 ? `Lendo ${arquivos.length} arquivos…` : 'Lendo o arquivo…'; q.setAttribute('aria-busy', 'true');
+    let r; try { r = await (await import('/pdf.js')).lerPdfs(arquivos.slice(0, 40)); } catch { r = { listas: [], falhas: arquivos.map((f) => ({ nome: f.name, motivo: 'erro' })) }; }
+    q.removeAttribute('aria-busy'); entrada.value = '';
+    const ruins = r.falhas.map((f) => `${varias ? `“${f.nome}”` : 'Este PDF'} ${PORQUE[f.motivo]}.`).join(' ');
+    if (!r.listas.length) { aviso.textContent = ruins; return; }
+    if (varias) {
+      const daEscola = $('#escola-pdf', q).value.trim(); const limpo = (s) => s.replace(/[|#\s]+/g, ' ').trim();
+      const blocos = r.listas.map((l) => `# ${limpo(daEscola || l.escola)} | ${limpo(l.turma || l.arquivo.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '))}\n${l.linhas.join('\n')}`); const semNome = !daEscola && r.listas.some((l) => !l.escola);
+      escrever([campo.value.trim(), ...blocos].filter(Boolean).join('\n\n'));
+      aviso.textContent = `${conta(r.listas.length, 'turma encontrada', 'turmas encontradas')} em ${conta(arquivos.length - r.falhas.length, 'arquivo', 'arquivos')}. ${semNome ? 'Falta o nome da escola em alguma: escreva antes da barra.' : 'Confira escola, turma e itens antes de cadastrar.'} ${ruins}`; return;
+    }
+    if (r.listas.length === 1) { umaSo(r.listas[0]); return; }
+    aviso.textContent = `Este PDF tem ${r.listas.length} turmas. Qual é a sua?`; escolha.hidden = false;
+    escolha.append(...r.listas.map((l) => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'claro', textContent: l.turma }); b.addEventListener('click', () => { umaSo(l); escolha.hidden = true; }); return b; })); escolha.firstChild.focus();
+  });
+}

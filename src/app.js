@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { renderSVG } from 'uqr';
@@ -25,6 +26,10 @@ const ASSETS = {
   '/estilo.css': ['public/estilo.css', 'text/css; charset=utf-8'],
   '/app.js': ['public/app.js', JS],
   '/logica.js': ['src/logica.js', JS],
+  '/pdf.js': ['src/pdf.js', JS],
+  '/pdf/pdf.min.mjs': ['public/pdf/pdf.min.mjs', JS],
+  '/pdf/pdf.worker.min.mjs': ['public/pdf/pdf.worker.min.mjs', JS],
+  '/pdf/LICENSE': ['public/pdf/LICENSE', 'text/plain; charset=utf-8'],
   '/icone.svg': ['public/icone.svg', 'image/svg+xml'],
   '/app.webmanifest': ['public/app.webmanifest', 'application/manifest+json; charset=utf-8'],
   ...Object.fromEntries([180, 192, 512].map((t) => [`/icone-${t}.png`, [`public/icone-${t}.png`, 'image/png']])),
@@ -39,9 +44,9 @@ const ASSETS = {
   '/exemplo/algarismos.woff2': ['public/fonts/algarismos.woff2', 'font/woff2'],
   '/exemplo/estilo.css': ['public/estilo.css', 'text/css; charset=utf-8'],
 };
-for (const [url, [path, type]] of Object.entries(ASSETS)) ASSETS[url] = { type, body: ler(path) };
+for (const [url, [path, type]] of Object.entries(ASSETS)) { const body = ler(path); ASSETS[url] = { type, body, menor: /^(text|image\/svg|application)/.test(type) ? gzipSync(body, { level: 9 }) : null }; }
 const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg">');
-const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; worker-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const SEGURANCA = {
   'content-security-policy': CSP,
   'strict-transport-security': 'max-age=31536000',
@@ -789,7 +794,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   async function atender(req) {
     const url = new URL(req.url, 'http://interno');
     const metodo = req.method === 'HEAD' ? 'GET' : req.method;
-    if (metodo === 'GET' && Object.hasOwn(ASSETS, url.pathname)) return { status: 200, ...ASSETS[url.pathname], headers: { 'cache-control': url.pathname.startsWith('/fonts/') ? 'public, max-age=604800' : 'public, max-age=300' } };
+    if (metodo === 'GET' && Object.hasOwn(ASSETS, url.pathname)) {
+      const { type, body, menor } = ASSETS[url.pathname]; const compacto = menor && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+      return { status: 200, type, body: compacto ? menor : body, headers: { ...(menor && { vary: 'accept-encoding' }), ...(compacto && { 'content-encoding': 'gzip' }), 'cache-control': /^\/(fonts|pdf)\//.test(url.pathname) ? 'public, max-age=604800' : 'public, max-age=300' } };
+    }
     // Formulários só podem vir das nossas páginas.
     const origem = req.headers['sec-fetch-site'];
     if (metodo === 'POST' && !url.pathname.startsWith('/webhooks/') && origem && origem !== 'same-origin' && origem !== 'none') throw new HttpError(403, 'Pedido recusado', 'Abra a página do Tá na Lista e tente de novo.');

@@ -147,7 +147,7 @@ export function reconhecer(texto) {
 
 const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b(?! (organizadora|plastica|surpresa|de (sapato|papelao|leite|ovos)))|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b|fls?\b\.?|blocos? (?=de folhas)|potes?\b(?! (grandes? )?(de )?(tinta )?guache)|tubos?\b|rolos?\b|frascos?\b|jogos?\b(?! (pedagog|educativ|d[aeo] (memoria|tabuleiro|domino|dama|cartas|xadrez|encaixe|montar)))|estojos? (?=(de|com) (\d+ )?(lapis|giz|canet|hidro))|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
 /** O que vem junto da lista e não é material: recado, saudação e livro com editora. */
-const RECADO = /^(obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|total\b|reuniao|(paradidatic|didatic)os?$|inicio das aulas|a? ?(coordenacao|direcao|secretaria|equipe)\b|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b|\bed\. |\bautor(a|es)?\b/;
+const RECADO = /^(obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|total\b|(rua|avenida|av\.|travessa|praca|alameda|rodovia|estrada) .*\d|(tel|telefone|fone|whatsapp|cep|cnpj|e-?mail|site|instagram)\b ?[.:\d(]|.*(\bwww\.|@\w|\bcep\b|\(\d\d\) ?9?\d{4}[- ]?\d{4})|reuniao|(paradidatic|didatic)os?$|inicio das aulas|a? ?(coordenacao|direcao|secretaria|equipe)\b|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b|\bed\. |\bautor(a|es)?\b/;
 /** "Material de uso individual (manter no estojo)" é cabeçalho, mesmo citando um produto. Com dois-pontos no meio, vem item depois. */
 const CABECALHO = /^(lista|materia(l|is)) (de|para|do|da|escolar|individual|coletiv|pessoal)\b(?!.*:.)/;
 const NUMEROS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12 };
@@ -310,6 +310,32 @@ export function lerTexto(texto) {
 export const temMaterial = (itens) => itens.some((i) => !i.codigo.startsWith('proprio:') || reconhecer(i.linha) || /^\d/.test(i.linha));
 
 /** Várias listas em um texto só. Cada uma começa com "# Escola | Turma". */
+const TURMA = /(?<fund>\b[1-9] ?[ºo°ª.]*(?:(?:,| e|,? ?\/| ao?) ?[1-9] ?[ºo°ª.]*)* ?(?:anos?|series?)\b)|\b(?<nome>(?:mini ?)?maternal(?: ?(?:iii|ii|i|[1-3]))?|bercario(?: ?(?:ii|i|[12]))?|(?:pre|jardim)(?:[ -]?(?:escolar?|iii|ii|i|[1-3ab]))?|(?:infantil|grupo|nivel|fase|etapa|g) ?(?:iii|ii|iv|v|i|[1-6])|creche)\b/;
+const VOLTA_DA_TURMA = /\b(listas?|materia(l|is)|escolar(es)?|individual|didaticos?|pedagogicos?|relacao|de|do|da|dos|das|para|o|a|e|ensino|educacao|infantil|fundamental|medio|anos?|iniciais|finais|turmas?|series?|alunos?|segmento|ef|em|ei|i{1,2}|[12][ºo°]?|manha|tarde|integral|regular|periodo|letivo|20\d\d)\b|[^a-z0-9]+/g;
+/** "LISTA DE MATERIAL 2027 – 4º ANO – ENSINO FUNDAMENTAL I" → "4º ano". Devolve null se a linha não for só o título de uma turma. */
+export function tituloDeTurma(linha) {
+  const cru = String(linha).replace(/\s+/g, ' ').trim(); if (!cru || cru.length > 110) return null;
+  const t = normal(cru).replace(/[º°]/g, 'o').replace(/\b([1-9]) ?(o|a|\.)(?=[\s,/]|$)/g, '$1º'); const m = t.match(TURMA); if (!m) return null;
+  if (/^\d{1,3} +(?!anos?\b|series?\b)[a-z]{3}/.test(t) || t.replace(m[0], ' ').replace(VOLTA_DA_TURMA, ' ').trim().length > 24 || reconhecer(t.replace(m[0], ' '))) return null;
+  if (m.groups.nome) return m[0].replace(/\b(iii|ii|iv|i|v|g(?=\d))\b/g, (x) => x.toUpperCase()).replace(/^./, (x) => x.toUpperCase()).replace(/^Pre\b/, 'Pré').replace(/^Bercario/, 'Berçário').replace(/^Nivel/, 'Nível');
+  const serie = /serie/.test(m[0]); const numeros = [...m[0].matchAll(/[1-9]/g)].map((x) => `${x[0]}${serie ? 'ª' : 'º'}`); const letra = t.slice(m.index + m[0].length).match(/^ ?"?([a-e])"?(?= |$)(?! ?\d)/)?.[1];
+  const lista = / ao? /.test(m[0]) && numeros.length === 2 ? numeros.join(' ao ') : numeros.length > 1 ? `${numeros.slice(0, -1).join(', ')} e ${numeros.at(-1)}` : numeros[0];
+  return `${lista} ${serie ? 'série' : 'ano'}${numeros.length > 1 ? 's' : ''}${letra && (!/[ae]/.test(letra) || /[ae]"?$/.test(t)) ? ` ${letra.toUpperCase()}` : ''}${/\bmedio\b/.test(t) ? ' do Ensino Médio' : ''}`;
+}
+const maiusculas = (s) => (s === s.toUpperCase() ? s.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/ (D[aeo]s?|E) /g, (x) => x.toLowerCase()) : s);
+/** O arquivo da escola, separado por turma. Título repetido no alto de cada página continua a mesma lista. */
+export function separarTurmas(texto) {
+  const linhas = String(texto).split(/\r?\n/); const turmas = new Map(); let atual = null; const antes = [];
+  const escola = linhas.slice(0, 40).map((l) => l.replace(/\s+/g, ' ').trim()).find((l) => l.length <= 70 && /^(colegio|escola|instituto|educandario|centro (educacional|de ensino|de educacao|infantil)|creche|externato|liceu|ginasio)\b.{3}/.test(normal(l)) && !/[:;]|\b(nao|sera|deve|pode)\b/.test(normal(l)));
+  for (const l of linhas) {
+    const titulo = tituloDeTurma(l);
+    if (titulo) { atual = titulo; if (!turmas.has(atual)) turmas.set(atual, []); } else (atual ? turmas.get(atual) : antes).push(l);
+  }
+  const nome = escola ? maiusculas(escola.split(/ [–|-] /)[0].trim()) : '';
+  const partes = [...turmas].map(([turma, ls]) => ({ escola: nome, turma, texto: ls.join('\n') })); const cheias = partes.filter((p) => lerTexto(p.texto).length);
+  if (!cheias.length) return [{ escola: nome, turma: partes[0]?.turma ?? '', texto: linhas.filter((l) => !tituloDeTurma(l)).join('\n') }];
+  cheias[0].texto = `${antes.join('\n')}\n${cheias[0].texto}`; return cheias;
+}
 export function lerListas(texto) {
   const listas = []; const erros = [];
   for (const bloco of String(texto).split(/^[ \t]*#/m)) {
