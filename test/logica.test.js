@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lerTabela, temMaterial, CATALOGO, centavos, codigoPara, lerLinha, lerResposta, lerTexto, precificar, preco, reconhecer, semPreco, tabelaInicial, total, usoColetivo } from '../src/logica.js';
+import { lerTabela, temMaterial, CATALOGO, centavos, codigoPara, lerLinha, lerResposta, lerTexto, montarItem, precificar, preco, reconhecer, semPreco, tabelaInicial, total, usoColetivo } from '../src/logica.js';
 
 test('reconhece os jeitos comuns de escrever cada item', () => {
   const casos = {
@@ -137,4 +137,87 @@ test('listas de escolas de verdade: medida diferente é outro produto', () => {
   const [ia] = lerResposta({ itens: [{ linha: '4 guache 250 ml', nome: 'tinta guache', qtd: 4, id: 'tinta-guache' }] });
   assert.equal(ia.codigo, 'proprio:tinta-guache-250-ml');
   assert.equal(codigoPara('Tinta guache 250 ml'), ia.codigo, 'a papelaria e a lista chegam ao mesmo preço');
+});
+
+/* Linhas de listas publicadas por colégios em 2026 e 2027. À direita, o que a papelaria precisa cobrar. */
+test('linhas de listas reais viram o produto certo, na quantidade certa', () => {
+  const casos = `
+01 Marca texto a base de água > 1 Marca-texto
+01 Mochila escolar grande com rodinha > 1 Mochila escolar grande com rodinha
+01 Pasta com aba de elástico no tamanho ofício > 1 Pasta com aba elástico
+1 pacote de sulfite A4 branco 500 folhas > 1 Papel sulfite A4 (500 folhas)
+50 folhas sulfite branca A4 (grossa) > 1 Papel sulfite A4 grosso (50 folhas)
+100 folhas de papel sulfite A4 coloridas > 1 Papel sulfite A4 colorido (100 folhas)
+01 Caderno brochurão pautado com 60 folhas > 1 Caderno brochurão 60 folhas
+01 Caderno de 100 folhas milimetrado (Geometria) > 1 Caderno de 100 folhas milimetrado (Geometria)
+13 Cadernos 96 folhas - Universitário > 13 Caderno universitário 96 folhas
+4 cadernos universitários, o estojo e a agenda > 4 Caderno universitário 96 folhas + 1 Estojo + 1 Agenda escolar
+1 pote de tinta guache grande > 1 Tinta guache (pote)
+2 potes grandes de tinta guache > 2 Tinta guache (pote)
+1 caixa de guache com 6 potes > 1 Tinta guache 6 cores
+2 Potes de tinta guache 250ml (marrom e roxo) > 2 Tinta guache 250 ml
+pincel atômico (grosso) 12 cores > 1 Pincel atômico (grosso) 12 cores
+1 Pincel Chato Variado nº 16 > 1 Pincel chato nº 16
+01 estojo duplo, com um compartimento só para lápis de cor > 1 Estojo
+1 estojo de canetinha 12 cores > 1 Canetinha hidrográfica 12 cores
+1 estojo escolar contendo: lápis, borracha e apontador > 1 Estojo + 1 Lápis preto nº 2 + 1 Borracha branca + 1 Apontador com depósito
+2 Pacotes de massinha de E.V.A (cores sortidas) > 2 Massinha de E.V.A (cores sortidas)
+2 folhas de EVA com glitter > 2 Folha de EVA com brilho
+Canetas esferográficas: 2 azuis, 1 preta e 1 vermelha > 2 Caneta esferográfica azul + 1 Caneta esferográfica preta + 1 Caneta esferográfica vermelha
+4 canetas (2 azuis, 1 preta e 1 vermelha) > 2 Caneta esferográfica azul + 1 Caneta esferográfica preta + 1 Caneta esferográfica vermelha
+3 canetas nas cores azul, preta e vermelha > 1 Caneta esferográfica azul + 1 Caneta esferográfica preta + 1 Caneta esferográfica vermelha
+5 canetas azul e preta > 5 Caneta esferográfica
+2 canetas azul ou preta > 2 Caneta esferográfica
+2 pastas: 1 azul e 1 preta > 2 Pasta plástica
+1 kit geométrico (régua, esquadro, transferidor) > 1 Kit geométrico (régua, esquadro, transferidor)
+1 lapiseira 0,5 com grafite > 1 Lapiseira 0.5
+1 borracha para lapiseira > 1 Borracha para lapiseira
+1 lápis de cor branco > 1 Lápis de cor branco
+Lápis de cor 12 cores + 6 tons de pele > 1 Lápis de cor 12 cores + 6 tons de pele
+1 caixa organizadora > 1 Caixa organizadora
+1 jogo da memória > 1 Jogo da memória
+1 jogo de esquadros > 1 Jogo de esquadros
+régua, tesoura para canhoto, cola > 1 Régua 30 cm + 1 Tesoura para canhoto + 1 Cola branca 90 g
+Total: 45 itens > `.trim().split('\n').map((l) => l.split(/ > ?/));
+  for (const [linha, certo] of casos) assert.equal(lerTexto(linha).map((i) => `${i.qtd} ${i.nome}`).join(' + '), certo, linha);
+});
+
+test('uma variação não aceita o código do produto comum, nem quando a leitura da foto sugere', () => {
+  assert.equal(montarItem({ linha: '1 mochila com rodinhas', nome: 'Mochila', qtd: 1, id: 'mochila' }).codigo.startsWith('proprio:'), true);
+  assert.equal(montarItem({ linha: '1 mochila', nome: 'Mochila', qtd: 1, id: 'mochila' }).codigo, 'mochila');
+});
+
+test('a folha inteira da escola, com cabeçalhos, recados e linhas quebradas, deixa só o material', () => {
+  const nomes = lerTexto(`COLÉGIO EXEMPLO
+LISTA DE MATERIAL ESCOLAR 2027
+4º ANO – ENSINO FUNDAMENTAL I
+Senhores pais, segue a relação de materiais para o ano letivo.
+MATERIAL DE USO INDIVIDUAL (manter no estojo)
+• 04 cadernos universitários capa dura
+96 folhas (Português, Matemática, História/Geografia e
+Ciências)
+• 01 caderno de desenho grande
+• 01 cx de lápis de cor 24 cores
+• 02 lápis pretos nº 02
+• Canetas esferográficas: 2 azuis, 1 preta e 1 vermelha
+• 01 tesoura sem ponta (com nome gravado)
+• 01 estojo contendo: 1 régua de 30 cm, 2 borrachas e
+1 apontador com depósito
+• 01 agenda 2027 (adquirir na escola)
+MATERIAL DE USO COLETIVO (entregar na secretaria até 29/01)
+• 01 pacote de sulfite A4 branco 500 folhas
+• 02 potes grandes de tinta guache
+• 100 folhas de sulfite coloridas
+• 01 rolo de papel toalha
+LIVROS DIDÁTICOS
+Português: Editora Exemplo, 4º ano, ISBN 978-00-000-0000-0
+PARADIDÁTICOS
+O Menino do Rio – Autor Exemplo – Ed. Exemplo
+UNIFORME: o uso é obrigatório.
+Reunião de pais: 28/01/2027 às 19h
+Atenciosamente,
+A Coordenação
+Página 1 de 2`).map((i) => `${i.qtd} ${i.nome}`);
+  assert.deepEqual(nomes, ['4 Caderno universitário 96 folhas', '1 Caderno de desenho grande', '1 Lápis de cor 24 cores', '2 Lápis preto nº 2', '2 Caneta esferográfica azul', '1 Caneta esferográfica preta', '1 Caneta esferográfica vermelha', '1 Tesoura sem ponta', '1 Estojo', '1 Régua 30 cm', '2 Borracha branca', '1 Apontador com depósito', '1 Agenda escolar', '1 Papel sulfite A4 (500 folhas)', '2 Tinta guache (pote)', '1 Papel sulfite A4 colorido (100 folhas)', '1 Papel toalha']);
+  assert.equal(lerTexto('1 material dourado').length, 1); assert.equal(lerTexto('Material de artes: 1 pincel nº 8 e 2 guaches').length, 2);
 });

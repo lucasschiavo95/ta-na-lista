@@ -53,9 +53,9 @@ const ITENS = [
   ['caneta-porosa', 'Caneta de ponta porosa', /ponta porosa/, 390, 890],
   ['caneta-gel', 'Caneta gel', /caneta.*gel/, 390, 890],
   ['quadro-branco', 'Pincel para quadro branco', /quadro branco|lousa branca|(pincel|caneta|marcador).*(lousa|quadro)/, 490, 990],
-  ['caneta-azul', 'Caneta esferográfica azul', /caneta.*azu(l|is)/, 150, 290],
-  ['caneta-preta', 'Caneta esferográfica preta', /caneta.*pret/, 150, 290],
-  ['caneta-vermelha', 'Caneta esferográfica vermelha', /caneta.*verm/, 150, 290],
+  ['caneta-azul', 'Caneta esferográfica azul', /^(?!.*(pret|verm|verde)).*caneta.*azu(l|is)/, 150, 290],
+  ['caneta-preta', 'Caneta esferográfica preta', /^(?!.*(azu|verm|verde)).*caneta.*pret/, 150, 290],
+  ['caneta-vermelha', 'Caneta esferográfica vermelha', /^(?!.*(azu|pret|verde)).*caneta.*verm/, 150, 290],
   ['caneta', 'Caneta esferográfica', /canetas?|esferogr/, 150, 290],
   ['corretivo-fita', 'Corretivo em fita', /corretivo.*fita|fita corretiva/, 590, 1290],
   ['corretivo', 'Corretivo líquido', /corretivo|errorex/, 290, 590],
@@ -72,6 +72,7 @@ const ITENS = [
   ['transferidor', 'Transferidor 180°', /transferidor/, 250, 590],
   ['compasso', 'Compasso', /compasso/, 990, 2990],
   ['calculadora', 'Calculadora', /calculadora/, 1990, 4990],
+  ['guache-pote', 'Tinta guache (pote)', /^(?!.*\d ?(ml|g|cores)\b)(?!.*\b(caixas?|cx)\b)(?!.*guache.*\d potes)(?=.*(potes?|frascos?|grande)\b).*guache/, 990, 1990],
   ['tinta-guache', 'Tinta guache 6 cores', /guache/, 590, 1190],
   ['tinta-dedo', 'Tinta para pintura a dedo', /tinta.*dedo/, 790, 1490],
   ['tinta-tecido', 'Tinta para tecido', /tinta.*tecido/, 390, 590],
@@ -127,26 +128,53 @@ export const usoColetivo = (texto) => COLETIVO.test(normal(texto));
 /** Quem não combina com nada do catálogo fica com um código próprio, para o preço ser lembrado (no singular ou no plural). */
 export const codigoProprio = (nome) => `proprio:${(normal(nome).match(/[a-z0-9]+/g) ?? []).map((p) => (p.length > 3 ? p.replace(/s$/, '') : p)).join('-')}`;
 
+/** Variações que custam outro preço. Ficam com o nome que a escola escreveu: trocar pelo produto comum daria um orçamento errado. */
+const VARIACAO = new RegExp([
+  /papel (higienico|toalha)|milimetr|(kit|jogo|conjunto) geometrico|pistola|tons? de pele/,
+  /caderno.*(inteligente|argolad|pauta (verde|ampliada)|meia pauta)|^(?!.*(brochura|desenho|caligrafia)).*caderno.*(pequen|costurad)/,
+  /mochila.*(rodinha|rodas|carrinho)|calculadora.*cientific|dicionario.*(ingles|espanhol|frances)/,
+  /tesoura.*(picot|canhot|com ponta|costura)|apontador.*(sem deposito|metal|eletric)|borracha.*(lapiseira|ponteir)/,
+  /lapis.*aquarel|lapis (de )?cor (branc|pret|azu|verm|verde|amarel|rosa|marro)\w*$|caneta corretiva/,
+  /(pincel|pinceis).*(redond|atomic|trincha)|(massa|massinha).*\be\.?v\.?a\b|(bloco|papel).*aquarela/,
+  /fita.*(cetim|adesiva.*color|color.*adesiva)|pasta.*(polionda|suspensa|registrador|maleta|\baz\b)/,
+].map((r) => r.source).join('|'));
+const ESTOJO = /^(\d+ )?estojos?\b(?! (de|com) (\d+ )?(lapis|giz|canet|hidro))/;
+const parecido = (t) => (ESTOJO.test(t) ? 'estojo' : ITENS.find(([, , jeito]) => jeito.test(t))?.[0] ?? null);
 export function reconhecer(texto) {
   const t = normal(texto);
-  if (/papel (higienico|toalha)/.test(t)) return null;
-  return ITENS.find(([, , jeito]) => jeito.test(t))?.[0] ?? null;
+  return VARIACAO.test(t) ? null : parecido(t);
 }
 
-const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b|fls?\b\.?|blocos? (?=de folhas)|potes?\b|tubos?\b|rolos?\b|frascos?\b|jogos?\b|estojos? (?=(de|com) (\d+ )?(lapis|giz|canet|hidro))|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
+const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b(?! (organizadora|plastica|surpresa|de (sapato|papelao|leite|ovos)))|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b|fls?\b\.?|blocos? (?=de folhas)|potes?\b(?! (grandes? )?(de )?(tinta )?guache)|tubos?\b|rolos?\b|frascos?\b|jogos?\b(?! (pedagog|educativ|d[aeo] (memoria|tabuleiro|domino|dama|cartas|xadrez|encaixe|montar)))|estojos? (?=(de|com) (\d+ )?(lapis|giz|canet|hidro))|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
 /** O que vem junto da lista e não é material: recado, saudação e livro com editora. */
-const RECADO = /^(obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b/;
+const RECADO = /^(obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|total\b|reuniao|(paradidatic|didatic)os?$|inicio das aulas|a? ?(coordenacao|direcao|secretaria|equipe)\b|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b|\bed\. |\bautor(a|es)?\b/;
+/** "Material de uso individual (manter no estojo)" é cabeçalho, mesmo citando um produto. Com dois-pontos no meio, vem item depois. */
+const CABECALHO = /^(lista|materia(l|is)) (de|para|do|da|escolar|individual|coletiv|pessoal)\b(?!.*:.)/;
 const NUMEROS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12 };
 /** Tira o que o WhatsApp e a escola põem antes do item: emoji, marcador, asterisco de negrito e "a)". */
 const semEnfeite = (l) => l.replace(/(\d)\uFE0F?\u20E3/g, '$1) ').replace(/[*_~]/g, '').replace(/^[^\p{L}\p{N}(]+/u, '').replace(/^[a-z]\)\s+/i, '').replace(/^meia d[uú]zia (de )?/i, '6 ').replace(/^(uma |1 )?d[uú]zia (de )?/i, '12 ').trim();
-const TEM_QUANTIDADE = /^\d{1,3}\s*(?!\d|[.,/ºª°]|(folhas?|fls?|cores|cor|cm|mm|m|g|gr|kg|ml|l|furos|mat[eé]rias?|p[aá]ginas?|divis[oõ]es|pe[cç]as|unidades?|un)\b)\p{L}/iu;
+const TEM_QUANTIDADE = /^\d{1,3}\s*(?!\d|[.,/ºª°]|(folhas?|fls?|cores|cor|cm|mm|m|g|gr|kg|ml|l|furos|mat[eé]rias?|p[aá]ginas?|divis[oõ]es|pe[cç]as|unidades?|un|tons?)\b)\p{L}/iu;
 /**
  * "2 cadernos, 1 estojo e 4 lápis" são três itens; "4 cadernos capa dura, 96 folhas" é um só.
  * Um trecho começa outro item se tem quantidade ou se é um produto conhecido. O resto continua no anterior.
  */
 const SO_COR = /^(\d{1,3})\s+((azu|pret|vermelh|verde|amarel|branc|rosa|lil[aá]s|rox|laranja|marro|cinza|colorid)\p{L}*)$/iu;
 const DETALHE = /^(ponta|capa|com|sem|cor|cores|tamanho|marca|tipo|grande|pequen)\b/;
-function separarItens(linha) {
+const CORES_DE_CANETA = [['azul', /azu(l|is)\b/], ['preta', /pret[ao]s?\b/], ['vermelha', /vermelh[ao]s?\b/], ['verde', /verdes?\b/]];
+/** "Canetas: 2 azuis, 1 preta e 1 vermelha" são três produtos. Se não der para saber quantas de cada, fica como está. */
+function canetasPorCor(linha) {
+  const t = normal(semEnfeite(linha)); const total = Number(t.match(/^(\d{1,2}) /)?.[1] ?? 0);
+  if (!/^(\d{1,2} )?canetas?\b/.test(t) || / ou |marca|hidro|gel\b|ponta|permanente|quadro|lousa|tecido|caixa/.test(t)) return null;
+  const cores = CORES_DE_CANETA.filter(([, c]) => c.test(t)); if (cores.length < 2) return null;
+  const contadas = cores.map(([, c]) => Number(t.match(new RegExp(`(\\d{1,2}) ${c.source}`))?.[1] ?? 0));
+  const cada = Number(t.match(/(\d{1,2}) de cada/)?.[1] ?? (!total || total === cores.length ? 1 : 0));
+  if (contadas.every(Boolean) ? total && total !== contadas.reduce((a, b) => a + b, 0) : contadas.some(Boolean) || !cada) return null;
+  return cores.map(([cor], x) => `${contadas[x] || cada} caneta esferográfica ${cor}`);
+}
+function separarItens(texto) {
+  const canetas = canetasPorCor(texto); if (canetas) return canetas;
+  // "Estojo contendo: lápis, borracha": o estojo também é um item.
+  const linha = texto.replace(/^(.*\bestojos?\b[^:,(]*?)\s*(?:contendo|com)\s*:\s*/i, '$1, ');
   const partes = linha.split(/(?:,(?!\d)|\s\+|\se(?=\s))\s*(?![^(]*\))/);
   if (partes.length < 2) return [linha];
   const itens = []; let fim = 0;
@@ -156,7 +184,7 @@ function separarItens(linha) {
     // "2 canetas azuis, 1 preta": a preta também é caneta. Em "2 pastas: 1 azul e 1 preta", já estão contadas.
     const cor = itens.length && p.match(SO_COR); const produto = cor && !/:|sendo/i.test(linha) && linha.match(/^\d+\s+(\p{L}+)/u)?.[1];
     if (produto) itens.push(`${cor[1]} ${produto} ${cor[2]}`);
-    else if (!itens.length || (!cor && (TEM_QUANTIDADE.test(p) || (reconhecer(p) && !DETALHE.test(normal(p)))) && !/\bsendo\b/i.test(linha))) itens.push(p);
+    else if (!itens.length || (!cor && (TEM_QUANTIDADE.test(p) || (parecido(normal(p)) && !DETALHE.test(normal(p)))) && !/\bsendo\b/i.test(linha))) itens.push(p);
     else if (linha.includes(itens.at(-1))) itens[itens.length - 1] = linha.slice(linha.indexOf(itens.at(-1)), fim).trim();
   }
   return itens;
@@ -194,6 +222,7 @@ const MEDIDAS = [
   ['cm', /(?<![\dx] ?)\b(\d+) ?cm\b/g, /\d+(?= cm)/],
   ['nº', /\bn[.o]? ?(\d+)\b/g, /(?<=nº )\d+/],
   ['×', /(\d+) ?(?:cm )?[x×] ?(\d+)/g, /\d+ × \d+/],
+  ['mm', /\b0[.,]([3579])\b/g, /(?<=0\.)\d/],
   ['kg', /(\d+) ?(?:kg|quilos?)\b/g, /\d+(?= kg)/],
   ['g', /(\d+) ?(?:g|gr|gramas)\b(?! ?\/)/g, /\d+(?= g\b)/],
   ['ml', /(\d+) ?ml\b/g, /\d+(?= ml)/],
@@ -203,7 +232,7 @@ const DE_PAPEL = /^(sulfite|almaco|bloco|papel|cartolina|color-set|caderno)/; //
 const PACOTES = { sulfite: 500, almaco: 10, palito: 100 };
 
 /** O produto do catálogo na medida pedida, ou `null` se a linha pede várias medidas de uma vez. */
-function naMedida(produto, texto) {
+function naMedida(produto, texto, inteiro = texto) {
   const t = normal(texto);
   let { nome } = produto;
   for (const [unidade, noTexto, noNome] of MEDIDAS) {
@@ -216,12 +245,17 @@ function naMedida(produto, texto) {
     if (temNoNome) nome = nome.replace(noNome, valores[0]);
     else if (!(produto.nome.includes('1 kg') && valores[0] === '1000')) nome = `${nome.replace(/ \(?\d+ (cores|g|kg)\)?$/, '')} ${valores[0]} ${unidade}`;
   }
+  if (produto.id === 'sulfite') {
+    const tudo = normal(inteiro);
+    if (/color/.test(tudo)) nome = nome.replace('A4', 'A4 colorido');
+    if (/gross|\b(1[2-9]\d|2\d\d) ?g\b|60 ?kg/.test(tudo)) nome = nome.replace(' (', ' grosso (');
+  }
   return nome === produto.nome ? { codigo: produto.id, nome } : { codigo: codigoProprio(nome), nome };
 }
 
 /** Monta um item do pedido. `id` pode vir da IA; se for desconhecido, vale o reconhecimento local. */
 export function montarItem({ linha, nome, qtd, id }) {
-  const base = itemDoCatalogo(id) ?? itemDoCatalogo(reconhecer(nome || linha));
+  const base = VARIACAO.test(normal(linha ?? nome)) ? null : itemDoCatalogo(id) ?? itemDoCatalogo(reconhecer(nome || linha));
   let quantidade = limitar(qtd); let texto = `${linha ?? nome}`;
   const pacote = PACOTES[base?.id];
   if (pacote) {
@@ -232,7 +266,7 @@ export function montarItem({ linha, nome, qtd, id }) {
       texto = inteiro ? '' : `${soltas} folhas`;
     }
   }
-  const produto = base && naMedida(base, texto);
+  const produto = base && naMedida(base, texto, `${linha ?? nome}`);
   const limpo = String(nome || linha).slice(0, 120);
   return {
     linha: String(linha || nome).slice(0, 160),
@@ -260,7 +294,7 @@ function juntarLinhas(linhas) {
 
 export function lerTexto(texto) {
   return juntarLinhas(String(texto).split(/[\n;]+/)).map(semEnfeite).filter((l) => /[a-zà-ú]{2}/i.test(l))
-    .filter((l) => !RECADO.test(normal(l)) && (reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':'))))
+    .filter((l) => !RECADO.test(normal(l)) && !CABECALHO.test(normal(l)) && (reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':'))))
     .flatMap(separarItens).slice(0, 120).map((l) => montarItem(lerLinha(l)));
 }
 
