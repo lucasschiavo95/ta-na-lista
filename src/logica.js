@@ -65,7 +65,7 @@ const ITENS = [
   ['cola-isopor', 'Cola para isopor', /cola.*(isopor|eva)/, 490, 890],
   ['cola-quente', 'Refil de cola quente', /cola.*quente/, 150, 250],
   ['cola-branca-1kg', 'Cola branca 1 kg', /cola.*(1 ?kg|1000|1 ?litro)/, 1890, 3290],
-  ['cola-branca', 'Cola branca 90 g', /\bcola\b/, 290, 690],
+  ['cola-branca', 'Cola branca 90 g', /\bcolas?\b/, 290, 690],
   ['tesoura', 'Tesoura sem ponta', /tesoura/, 490, 1490],
   ['regua-30', 'Régua 30 cm', /regua/, 190, 690],
   ['esquadro', 'Jogo de esquadros', /esquadro/, 690, 1490],
@@ -171,8 +171,16 @@ function canetasPorCor(linha) {
   if (contadas.every(Boolean) ? total && total !== contadas.reduce((a, b) => a + b, 0) : contadas.some(Boolean) || !cada) return null;
   return cores.map(([cor], x) => `${contadas[x] || cada} caneta esferográfica ${cor}`);
 }
+/** "3 colas (2 bastão e 1 líquida)" são dois produtos. "2 pastas: 1 azul e 1 preta" é um só, em duas cores. */
+function produtosNoParenteses(linha) {
+  const m = semEnfeite(linha).match(/^(\d{1,2})\s+([^(:,\d]{3,40}?)\s*[(:]\s*(\d[^()]*)\)?\s*$/); if (!m) return null;
+  const partes = m[3].split(/\s*,\s*|\s+e\s+/).map((p) => p.match(/^(\d{1,2})\s+(\p{L}.*)$/u)); if (partes.length < 2 || partes.some((p) => !p)) return null;
+  const nomes = partes.map((p) => `${m[2]} ${p[2]}`); const codigos = nomes.map(reconhecer);
+  if (partes.reduce((s, p) => s + Number(p[1]), 0) !== Number(m[1]) || codigos.includes(null) || new Set(codigos).size < partes.length) return null;
+  return partes.map((p, x) => `${p[1]} ${nomes[x]}`);
+}
 function separarItens(texto) {
-  const canetas = canetasPorCor(texto); if (canetas) return canetas;
+  const contados = canetasPorCor(texto) ?? produtosNoParenteses(texto); if (contados) return contados;
   // "Estojo contendo: lápis, borracha": o estojo também é um item.
   const linha = texto.replace(/^(.*\bestojos?\b[^:,(]*?)\s*(?:contendo|com)\s*:\s*/i, '$1, ');
   const partes = linha.split(/(?:,(?!\d)|\s\+|\se(?=\s))\s*(?![^(]*\))/);

@@ -177,6 +177,7 @@ Lápis de cor 12 cores + 6 tons de pele > 1 Lápis de cor 12 cores + 6 tons de p
 1 caixa organizadora > 1 Caixa organizadora
 1 jogo da memória > 1 Jogo da memória
 1 jogo de esquadros > 1 Jogo de esquadros
+3 colas (2 bastão e 1 líquida) > 2 Cola em bastão + 1 Cola branca 90 g
 régua, tesoura para canhoto, cola > 1 Régua 30 cm + 1 Tesoura para canhoto + 1 Cola branca 90 g
 Total: 45 itens > `.trim().split('\n').map((l) => l.split(/ > ?/));
   for (const [linha, certo] of casos) assert.equal(lerTexto(linha).map((i) => `${i.qtd} ${i.nome}`).join(' + '), certo, linha);

@@ -82,3 +82,24 @@ test('coluna errada: a papelaria escolhe outra, e coluna que não existe não de
   assert.match(await (await ana.post('/precos/colar', { colado: PLANILHA, col_nome: '77', col_eco: 'x' })).text(), /Nenhum material reconhecido/);
   a.close();
 });
+
+/* As listas pedem com um nome, e o sistema de caixa guarda com outro. */
+const LISTA = '1 mochila escolar grande com rodinha\n1 tesoura para canhoto\n1 pincel redondo nº 6\n1 pasta polionda 4cm\n1 calculadora científica\n1 flauta doce\n1 estojo';
+const SISTEMA = 'Descrição;Estoque;Preço Venda\nMOCHILA C/ROD LUXCEL;4;199,90\nMOCHILA C/RODINHAS SESTINI;4;349,90\nMOCHILA COSTAS XERYUS;4;139,90\nTESOURA CANHOTO MUNDIAL;4;19,90\nTESOURA PICOTAR;4;29,90\nPINC REDONDO N12 TIGRE;4;8,90\nPASTA POLIONDA 4CM AZ;4;9,90\nPASTA POLIONDA 2CM;4;7,90\nCALC CIENTIFICA CASIO CX C/20;1;1.900,00\nREFRIGERANTE LATA;9;5,00';
+
+test('os itens das listas são achados na planilha pelo nome parecido, sem trocar o produto', async () => {
+  const a = await subir(); const ana = await a.loja(); await ana.post('/listas', { varias: `# Colégio A | 4º ano\n${LISTA}` });
+  const html = await (await ana.post('/precos/colar', { colado: SISTEMA })).text(); const item = (nome) => html.split('<div class="precos">').find((b) => b.startsWith(`<span><strong>${nome}`));
+  const precos = (nome) => [...item(nome).matchAll(/name="(?:eco|comp):[^"]+"[^>]*value="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(precos('Mochila escolar grande com rodinha'), ['199,90', '349,90']); assert.doesNotMatch(item('Mochila escolar grande com rodinha'), /XERYUS/);
+  assert.deepEqual(precos('Tesoura para canhoto'), ['19,90', '']); assert.deepEqual(precos('Pasta polionda 4cm'), ['9,90', '']);
+  assert.deepEqual(precos('Pincel redondo nº 6'), ['', ''], 'o nº 12 é outro pincel: aparece só como parecido'); assert.match(item('Pincel redondo nº 6'), /Parecidos na planilha:<br>PINC REDONDO N12/);
+  assert.deepEqual(precos('Calculadora científica'), ['', ''], 'caixa com 20 não é o preço de uma');
+  assert.deepEqual(precos('Flauta doce'), ['', '']); assert.doesNotMatch(item('Flauta doce'), /Parecidos/);
+
+  const campos = Object.fromEntries([...html.matchAll(/name="((?:eco|comp):[^"]+)"[^>]*value="([^"]*)"/g)].map((m) => [m[1], m[2]])); const flauta = Object.keys(campos).find((c) => /^eco:.*flauta/.test(c));
+  const r = await ana.post('/precos/colar', { colado: SISTEMA, acao: 'guardar', ...campos, [flauta]: '25,00' }); assert.equal(r.status, 303);
+  const lista = Object.fromEntries(a.db.listas(ana.id)[0].itens.map((i) => [i.nome, a.db.precos(ana.id)[i.codigo]])); assert.equal(lista['Mochila escolar grande com rodinha'].eco, 19990); assert.equal(lista['Flauta doce'].eco, 2500);
+  assert.match(await ana.texto('/precos?salvo'), /ainda faltam 3 itens/); assert.match(await ana.texto('/listas/precos'), /Usar a planilha do sistema da loja/);
+  a.close();
+});

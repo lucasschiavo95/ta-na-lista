@@ -6,7 +6,7 @@ import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from 
 import { DA_LOJA, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
 import { centavos, codigoPara, lerListas, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
-import { MAX_LINHAS, lerPlanilha } from './tabela.js';
+import { MAX_LINHAS, lerPlanilha, procurarNaPlanilha } from './tabela.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -619,7 +619,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['POST', /^\/listas\/([\w-]+)\/apagar$/, (req, id) => { db.apagarLista(exigirLoja(req).id, id); return ir('/listas'); }],
 
-    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), salvo: url.searchParams.has('salvo') })); }],
+    ['GET', /^\/precos$/, (req, _, __, url) => { const loja = exigirLoja(req); return page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), salvo: url.searchParams.has('salvo'), ...(url.searchParams.has('salvo') && { listas: db.listas(loja.id).length, faltam: faltandoPreco(loja.id).length }) })); }],
     ['POST', /^\/precos$/, async (req) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id);
       db.guardarPrecos(loja.id, Object.entries(precos).filter(([c]) => form.has(`eco:${c}`))
@@ -635,8 +635,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         if (lido.demais) throw new HttpError(400, 'Tabela grande demais', `Cole até ${MAX_LINHAS.toLocaleString('pt-BR')} linhas de cada vez. Se der, só as de papelaria.`);
         const nasListas = new Set(db.listas(loja.id).flatMap((l) => l.itens.map((i) => i.codigo)));
         lido.grupos.sort((x, y) => nasListas.has(y.codigo) - nasListas.has(x.codigo));
-        if (form.get('acao') !== 'guardar') return page(views.conferirTabela({ config, loja, lido, colado, precos, nasListas }));
-        const novos = lido.grupos.filter((g) => !form.has(`fora:${g.codigo}`)).map((g) => [g.codigo, { nome: precos[g.codigo]?.nome ?? g.nome, eco: centavos(form.get(`eco:${g.codigo}`)), comp: centavos(form.get(`comp:${g.codigo}`)) }]);
+        const lidos = new Set(lido.grupos.map((g) => g.codigo));
+        const faltam = procurarNaPlanilha(faltandoPreco(loja.id).filter((i) => !lidos.has(i.codigo)).slice(0, 300), [...lido.outros, ...lido.grupos.flatMap((g) => g.de)]);
+        const usadas = new Set(faltam.flatMap((i) => i.de.map((d) => d.nome))); lido.outros = lido.outros.filter((o) => !usadas.has(o.nome));
+        if (form.get('acao') !== 'guardar') return page(views.conferirTabela({ config, loja, lido, faltam, colado, precos, nasListas }));
+        const novos = [...faltam, ...lido.grupos].filter((g) => !form.has(`fora:${g.codigo}`)).map((g) => [g.codigo, { nome: precos[g.codigo]?.nome ?? g.nome, eco: centavos(form.get(`eco:${g.codigo}`)), comp: centavos(form.get(`comp:${g.codigo}`)) }]);
         if (form.has('outros')) for (const o of lido.outros) { const c = codigoPara(o.nome, precos); novos.push([c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, o.nome), eco: o.eco, comp: o.comp }]); }
         if (Object.keys(precos).length + novos.length > 3000) throw new HttpError(400, 'Produtos demais', 'Volte e desmarque “Guardar estes também”. A tabela comporta até 3.000 produtos.');
         db.guardarPrecos(loja.id, novos.filter(([, v]) => v.eco !== null || v.comp !== null));

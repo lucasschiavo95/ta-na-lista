@@ -112,3 +112,32 @@ function agrupar(linhas) {
   });
   return { grupos: prontos, outros };
 }
+
+const NAO_PESA = new Set('de da do das dos com para e ou em a o as os no na escolar grande tamanho cores cor folhas folha unidades unidade marca boa qualidade tipo material uso infantil un cx pct azul preto preta branco branca vermelho vermelha verde amarelo amarela rosa'.split(' '));
+/** As palavras que dizem qual é o produto e os números que dizem qual medida. */
+function tracos(texto) {
+  const t = porExtenso(String(texto).replace(/\([^)]*\)/g, ' ')).replace(/\bn[º°o.]* ?(?=\d)/g, ' ').replace(/(\d)[.,](?=\d)/g, '$1_');
+  return { palavras: (t.match(/[a-z]{2,}|\ba\d\b/g) ?? []).filter((p) => !NAO_PESA.has(p) && !/^(cm|mm|ml|kg|gr|mg)$/.test(p)), numeros: t.match(/(?<![a-z\d_])\d[\d_]*/g) ?? [], inteiro: t };
+}
+/** "rod" e "rodinha", "color" e "colorida": o sistema de caixa corta a palavra no meio. */
+const mesma = (a, b) => a === b || (Math.min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a) || (a.length > 4 && b.length > 4 && a.slice(0, -1) === b.slice(0, -1))));
+
+/**
+ * Procura na planilha os itens das listas que ficaram sem preço. `de` só vem quando todas as palavras e medidas batem;
+ * na dúvida vêm os `parecidos`, sem preço preenchido, para a papelaria decidir.
+ */
+export function procurarNaPlanilha(faltam, linhas) {
+  const lidas = linhas.map((l) => ({ ...l, ...tracos(l.nome) })).filter((l) => l.palavras.length);
+  const porInicio = Map.groupBy(lidas, (l) => l.palavras[0].slice(0, 3));
+  return faltam.map((item) => {
+    const { palavras, numeros } = tracos(item.nome); if (!palavras.length) return { ...item, de: [], parecidos: [], eco: null, comp: null };
+    const perto = (porInicio.get(palavras[0].slice(0, 3)) ?? []).filter((l) => mesma(l.palavras[0], palavras[0]));
+    const notas = perto.map((l) => {
+      const batem = palavras.filter((p) => l.palavras.some((q) => mesma(p, q))).length; const medidas = numeros.every((x) => l.numeros.includes(x));
+      return { l, nota: batem / palavras.length + (numeros.length && medidas ? 0.5 : 0), igual: batem === palavras.length && medidas && !FECHADO.test(l.inteiro) && (palavras.length > 1 || numeros.length > 0) };
+    });
+    const limpar = ({ nome, eco, comp }) => ({ nome, eco, comp }); const de = notas.filter((x) => x.igual).map((x) => limpar(x.l)).sort((a, b) => (a.eco ?? a.comp) - (b.eco ?? b.comp));
+    const valores = de.flatMap((d) => [d.eco, d.comp]).filter((v) => v !== null); const [menor, maior] = [Math.min(...valores), Math.max(...valores)];
+    return { ...item, de, eco: de.length ? menor : null, comp: de.length && maior !== menor ? maior : null, parecidos: de.length ? [] : notas.filter((x) => x.nota >= 0.5).sort((a, b) => b.nota - a.nota).slice(0, 3).map((x) => limpar(x.l)) };
+  });
+}
