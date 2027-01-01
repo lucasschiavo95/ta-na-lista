@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CATALOGO, normal, ordemDaTurma } from './logica.js';
+import { CATALOGO, naOrdem, normal, ordemDaTurma } from './logica.js';
 
 export const DAY = 86_400_000;
 export const ENVIOS_TESTE = 3;
@@ -27,6 +27,8 @@ export const temEmail = (loja) => loja.email.includes('@');
 const semEmailAinda = () => `pendente:${novoId()}`;
 
 export const pago = (loja, agora = Date.now()) => (loja.pago_ate ?? 0) > agora;
+/** O plano acabou, ou a temporada: a loja não consegue mais responder por aqui, e a família precisa saber antes de mandar a lista. */
+export const fechada = (loja, fimDaTemporada, agora = Date.now()) => !pago(loja, agora) && (Boolean(loja.pago_ate) || agora > fimDaTemporada);
 
 export function openDb(path) {
   const db = new DatabaseSync(path);
@@ -84,7 +86,7 @@ export function openDb(path) {
     create index if not exists pagamentos_loja on pagamentos(loja_id);
   `);
   // Bancos criados antes das listas de escolas.
-  for (const [tabela, coluna, tipo] of [['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0'], ['precos', 'marca_eco', `text not null default ''`], ['precos', 'marca_comp', `text not null default ''`], ['pedidos', 'balcao', 'integer not null default 0'], ['pedidos', 'avisado_em', 'integer'], ['pedidos', 'mudou_em', 'integer'], ['pedidos', 'cancelado_em', 'integer'], ['pedidos', 'cancelado_por', `text not null default ''`]]) {
+  for (const [tabela, coluna, tipo] of [['lojas', 'ajuda', 'integer not null default 0'], ['lojas', 'na_hora', 'integer not null default 0'], ['lojas', 'montagem', 'integer not null default 0'], ['lojas', 'horario', `text not null default ''`], ['lojas', 'cor', `text not null default 'azul'`], ['lojas', 'logo', 'integer not null default 0'], ['pedidos', 'origem', `text not null default ''`], ['precos', 'falta', 'integer not null default 0'], ['precos', 'marca_eco', `text not null default ''`], ['precos', 'marca_comp', `text not null default ''`], ['pedidos', 'balcao', 'integer not null default 0'], ['pedidos', 'avisado_em', 'integer'], ['pedidos', 'mudou_em', 'integer'], ['pedidos', 'cancelado_em', 'integer'], ['pedidos', 'cancelado_por', `text not null default ''`]]) {
     if (!db.prepare(`select 1 from pragma_table_info(?) where name=?`).get(tabela, coluna)) db.exec(`alter table ${tabela} add column ${coluna} ${tipo}`);
   }
   const one = (sql, ...args) => db.prepare(sql).get(...args);
@@ -98,7 +100,7 @@ export function openDb(path) {
   const gravar = (p) => run('update pedidos set etapa=?, familia=?, whatsapp=?, itens=?, erro=?, tentativas=?, pedido_em=?, enviado_em=?, confirmado_em=?, balcao=?, avisado_em=?, mudou_em=?, cancelado_em=?, cancelado_por=? where id=?',
     p.etapa, p.familia, p.whatsapp, JSON.stringify(p.itens), p.erro, p.tentativas, p.pedido_em, p.enviado_em, p.confirmado_em, p.balcao, p.avisado_em, p.mudou_em, p.cancelado_em, p.cancelado_por, p.id);
   /** Quem só muda o preço não diz nada sobre o estoque nem sobre a marca: sem eles, vale o que já estava guardado. */
-  const guardarPreco = (lojaId, codigo, { nome, eco, comp, falta, marcas }) => run('insert into precos (loja_id,codigo,nome,eco,comp,falta,marca_eco,marca_comp) values (?,?,?,?,?,?,?,?) on conflict(loja_id,codigo) do update set nome=excluded.nome, eco=excluded.eco, comp=excluded.comp, falta=coalesce(?,falta), marca_eco=coalesce(?,marca_eco), marca_comp=coalesce(?,marca_comp)', lojaId, codigo, nome, eco, comp, falta ? 1 : 0, marcas?.eco ?? '', marcas?.comp ?? '', falta === undefined ? null : Number(falta), marcas?.eco ?? null, marcas?.comp ?? null);
+  const guardarPreco = (lojaId, codigo, dado) => { const { nome, eco, comp, falta, marcas } = naOrdem(dado); return run('insert into precos (loja_id,codigo,nome,eco,comp,falta,marca_eco,marca_comp) values (?,?,?,?,?,?,?,?) on conflict(loja_id,codigo) do update set nome=excluded.nome, eco=excluded.eco, comp=excluded.comp, falta=coalesce(?,falta), marca_eco=coalesce(?,marca_eco), marca_comp=coalesce(?,marca_comp)', lojaId, codigo, nome, eco, comp, falta ? 1 : 0, marcas?.eco ?? '', marcas?.comp ?? '', falta === undefined ? null : Number(falta), marcas?.eco ?? null, marcas?.comp ?? null); };
 
   // Uma leitura interrompida por reinício não pode deixar a família esperando para sempre.
   run(`update lojas set leituras = max(0, leituras - (select count(*) from pedidos where loja_id=lojas.id and etapa='lendo'))`);
@@ -143,6 +145,9 @@ export function openDb(path) {
       run('update lojas set logo=? where id=?', imagem ? Date.now() : 0, id);
     }),
     logo: (id) => one('select tipo, bytes from logos where loja_id=?', id),
+    /** A papelaria se cadastrou sozinha e pediu o cadastro das listas: guarda quando, e deixa a administração entrar até ela (ou nós) encerrar. */
+    pedirAjuda: (id) => run('update lojas set ajuda=? where id=? and ajuda=0', Date.now(), id),
+    encerrarAjuda: (id) => transaction(() => { run('update lojas set ajuda=0 where id=?', id); run(`delete from sessoes where loja_id=? and tipo='ajuda'`, id); }),
     responderNaHora: (id, sim) => run('update lojas set na_hora=? where id=?', sim ? 1 : 0, id),
     apagarLoja: (id) => run('delete from lojas where id=?', id),
     lojas: () => all(`select l.*, (select count(*) from pedidos p where p.loja_id=l.id and p.etapa in (${marcas(DA_LOJA)})) pedidos,
@@ -160,10 +165,10 @@ export function openDb(path) {
     addToken: (hash, lojaId, tipo, ms = SESSAO_DIAS * DAY) => run('insert into sessoes values (?,?,?,?)', hash, lojaId, tipo, Date.now() + ms),
     lojaDoToken: (hash, tipo) => one('select l.* from sessoes s join lojas l on l.id=s.loja_id where s.token=? and s.tipo=? and s.expira_em>?', hash, tipo, Date.now()),
     apagarToken: (hash) => run('delete from sessoes where token=?', hash),
-    /** Trocar a senha encerra todas as sessões e links de redefinição, inclusive o acesso de quem montou a loja. */
-    /** Devolve false se o e-mail já é de outra conta. */
     /** A mesma senha, guardada de um jeito mais forte: ninguém sai da conta. */
     reforcarSenha: (id, antes, senha) => run('update lojas set senha=? where id=? and senha=?', senha, id, antes),
+    /** Trocar a senha encerra todas as sessões e links de redefinição, inclusive o acesso de quem montou a loja.
+     * Devolve false se o e-mail já é de outra conta. */
     trocarSenha: (id, senha, email) => transaction(() => {
       if (email && one('select 1 from lojas where email=? and id<>?', email, id)) return false;
       run('update lojas set senha=?, montagem=0, email=coalesce(?,email) where id=?', senha, email ?? null, id); run('delete from sessoes where loja_id=?', id);

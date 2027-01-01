@@ -55,6 +55,8 @@ O preço (`PRICE_CENTS`) inclui o cadastro de até `SETUP_LISTS` listas, feito p
 7. Volte à montagem e gere a cobrança. Se ela pagou por fora, use "Liberar o plano": não entra no total recebido pelo site.
 8. Crie o link de entrega e envie pelo WhatsApp. Vale por 3 dias. Quando a papelaria cria a senha, o seu acesso termina.
 
+Quem criou a conta sozinho também pode pedir o cadastro, pelo painel. A loja aparece em **Pediram o cadastro**, e os passos são os mesmos, sem o link de entrega: ela já tem senha. Ao terminar, toque em "Encerrar o acesso". A papelaria também pode encerrar quando quiser, em Loja.
+
 Toda lista cadastrada durante uma montagem fica em **Listas guardadas**, com a última versão salva. O que a papelaria muda depois da entrega é só dela. Também dá para colar listas ali antes das visitas.
 
 A papelaria decide se liga a **resposta na hora**. Ela só vale para listas de escola com todos os preços e sem itens escritos pela família. As outras sempre passam por conferência.

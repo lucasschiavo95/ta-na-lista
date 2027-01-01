@@ -47,8 +47,8 @@ test('preços: a tela aberta há mais tempo não desfaz o preço que outra pesso
   const a = await subir({ payments: null, leitor: null }); const ana = await a.loja(); a.db.guardarPrecos(ana.id, PRECOS.map(([c, nome]) => [c, { nome, eco: 1000, comp: 2000 }]));
   const [p, q] = [await abrir(a, ana, 1280), await abrir(a, ana, 1280)]; const salvar = (t) => t.locator('form[action="/precos"] button', { hasText: 'Salvar' }).first().click();
   for (const t of [p, q]) { await t.goto(`${a.base}/precos`); for (const d of await t.locator('details.antigos:not([open]) > summary').all()) await d.click(); }
-  await p.fill('[name="eco:estojo"]', '12,50'); await salvar(p); await p.getByText('Preços salvos').waitFor(); await q.fill('[name="eco:mochila"]', '99,90'); await salvar(q); await q.getByText('Preços salvos').waitFor();
-  const v = a.db.precos(ana.id); assert.deepEqual([v.estojo.eco, v.mochila.eco, v.tesoura.eco, v.mochila.comp], [1250, 9990, 1000, 2000]); a.close();
+  await p.fill('[name="eco:estojo"]', '12,50'); await salvar(p); await p.getByText('Preços salvos').waitFor(); await q.fill('[name="eco:mochila"]', '19,90'); await salvar(q); await q.getByText('Preços salvos').waitFor();
+  const v = a.db.precos(ana.id); assert.deepEqual([v.estojo.eco, v.mochila.eco, v.tesoura.eco, v.mochila.comp], [1250, 1990, 1000, 2000]); a.close();
 });
 
 test('muitas escolas e muitos pedidos: a busca se lê, a fila não vira um rolo e a soma cabe na folha', async () => {

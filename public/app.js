@@ -25,7 +25,8 @@ for (const f of $$('[data-rascunho]')) f.addEventListener('keydown', (e) => { if
 addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
 // Página que respondeu a um envio: recarregar abre a página de novo, em vez de repetir o envio.
-history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|copiar|foto|lista|pagar|aparencia|nova|redefinir)$/, '').replace(/^\/loja\/apagar$/, '/loja') + location.search + location.hash);
+// A página de uma loja chamada “Nova” ou “Lista” fica como está.
+if (!/^\/l\/[^/]+$/.test(location.pathname)) history.replaceState(null, '', location.pathname.replace(/\/(pedir|confirmar|enviar|separar|guardar|colar|copiar|foto|lista|pagar|aparencia|nova|redefinir)$/, '').replace(/^\/loja\/(apagar|senha)$/, '/loja') + location.search + location.hash);
 for (const r of $$('[data-ver]')) {
   r.hidden = false;
   r.addEventListener('change', (e) => { $(`#${r.dataset.ver}`).type = e.target.checked ? 'text' : 'password'; });
@@ -54,6 +55,13 @@ for (const c of $$('input[inputmode=decimal]')) {
   const conferir = () => c.setCustomValidity(precoValido(c.value) ? '' : 'Escreva só o número, como 12,90.');
   c.addEventListener('input', conferir); conferir();
 }
+// Vírgula esquecida ou preços trocados: com a resposta na hora, o erro iria direto para a família.
+addEventListener('change', (e) => {
+  const c = e.target; const grupo = c.matches?.('input[inputmode=decimal]') && c.closest('.precos'); if (!grupo || !precoValido(c.value)) return;
+  const [eco, comp] = $$('input[inputmode=decimal]', grupo).map((i) => centavos(i.value)); const valor = centavos(c.value);
+  const nota = $('.confira-preco', grupo) ?? Object.assign(document.createElement('p'), { className: 'confira-preco' }); nota.setAttribute('role', 'status'); if (!nota.isConnected) grupo.append(nota);
+  nota.textContent = /^\d{3,}$/.test(c.value.trim()) ? `Vai ficar ${reais(valor)}. Se for ${reais(valor / 100)}, ponha a vírgula.` : eco !== null && comp !== null && eco > comp ? 'O econômico está mais caro que o completo. Ao salvar, os dois trocam de lugar.' : '';
+});
 // O endereço errado só aparece no dia em que a pessoa esquece a senha.
 for (const c of $$('input[type=email]')) {
   const conferir = () => { const [, casa = ''] = c.value.trim().toLowerCase().split('@'); c.setCustomValidity(casa && !/\.[a-z]{2,}$/.test(casa) ? 'Faltou o final do e-mail, como .com ou .com.br.' : /^(gmail|hotmail|outlook|yahoo|icloud)\.(con|co|cm|cmo|om|comm)$|^(gmial|gmai|gamil|hotmial|hotmal|outlok)\./.test(casa) ? `Confira o final do e-mail: ${casa}.` : ''); };

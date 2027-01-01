@@ -409,6 +409,8 @@ export const semSimbolo = (c) => (c == null ? '' : (c / 100).toFixed(2).replace(
 export const orcaveis = (pedido) => pedido.itens.filter((i) => !i.tenho && !i.falta);
 /** Se só há um preço, ele vale para as duas opções. */
 export const preco = (item, opcao) => (opcao === 'eco' ? item.eco ?? item.comp : item.comp ?? item.eco) ?? null;
+/** O econômico é sempre o mais barato. Digitados ao contrário, os dois trocam de lugar, com a marca de cada um. */
+export const naOrdem = (v) => (v.eco != null && v.comp != null && v.eco > v.comp ? { ...v, eco: v.comp, comp: v.eco, ...(v.marcas && { marcas: { eco: v.marcas.comp, comp: v.marcas.eco } }) } : v);
 export const semPreco = (pedido) => orcaveis(pedido).filter((i) => preco(i, 'eco') === null);
 export const total = (pedido, escolha) => orcaveis(pedido).reduce((soma, i) => soma + (preco(i, typeof escolha === 'function' ? escolha(i) : escolha) ?? 0) * i.qtd, 0);
 

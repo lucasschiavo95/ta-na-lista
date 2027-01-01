@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { renderSVG } from 'uqr';
 import { checkPassword, hashPassword, newToken, senhaAntiga, tipoDeArquivo, tokenHash } from './auth.js';
-import { DA_LOJA, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
+import { DA_LOJA, fechada, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
-import { centavos, codigoPara, precoValido, lerListas, doPreco, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
+import { centavos, codigoPara, precoValido, lerListas, doPreco, naOrdem, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
 import { MAX_LINHAS, lerPlanilha, procurarNaPlanilha } from './tabela.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
@@ -90,18 +90,18 @@ export function lerWhatsapp(v) {
 }
 const quantidade = (v, antes) => { const q = Number(v); return Number.isInteger(q) && q >= 1 && q <= 999 ? q : antes; };
 
-async function corpo(req, max) {
+async function corpo(req, max, dica = 'Mande menos coisa de cada vez.') {
   const partes = []; let tamanho = 0;
   for await (const parte of req) {
     tamanho += parte.length;
-    if (tamanho > max) throw new HttpError(413, 'Arquivo grande demais', 'Mande menos fotos de cada vez, ou digite a lista.');
+    if (tamanho > max) throw new HttpError(413, 'Grande demais', dica);
     partes.push(parte);
   }
   return Buffer.concat(partes);
 }
 const formulario = async (req, max = 300_000) => new URLSearchParams((await corpo(req, max)).toString('utf8'));
 async function envio(req) {
-  const body = await corpo(req, MAX_ENVIO);
+  const body = await corpo(req, MAX_ENVIO, 'Mande menos fotos de cada vez, ou digite a lista.');
   try {
     return await new Response(body, { headers: { 'content-type': req.headers['content-type'] ?? '' } }).formData();
   } catch { throw new HttpError(400, 'Formulário inválido', 'Volte e tente de novo.'); }
@@ -127,8 +127,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   const nomeCookie = seguro ? '__Host-sessao' : 'sessao';
   const cookie = (v, idade) => ({ 'set-cookie': `${nomeCookie}=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${idade}${seguro ? '; Secure' : ''}` });
   const token = (req) => (req.headers.cookie ?? '').split(/;\s*/).find((c) => c.startsWith(`${nomeCookie}=`))?.slice(nomeCookie.length + 1);
-  const lojaAtual = (req) => { const t = token(req); return t ? db.lojaDoToken(tokenHash(t), 'sessao') : undefined; };
-  const abrirSessao = (lojaId, dias = 30, para = '/painel') => { const t = newToken(); db.addToken(tokenHash(t), lojaId, 'sessao', dias * 24 * HORA); return ir(para, cookie(t, dias * 86_400)); };
+  /** Entrou para cadastrar, a pedido da papelaria: vê a loja como em uma montagem, e só enquanto ela deixar. */
+  const visita = (loja) => (loja?.ajuda ? { ...loja, montagem: 1, visita: true } : undefined);
+  const lojaAtual = (req) => { const t = token(req); return t ? db.lojaDoToken(tokenHash(t), 'sessao') ?? visita(db.lojaDoToken(tokenHash(t), 'ajuda')) : undefined; };
+  const deNovo = (loja) => (loja.visita ? visita(db.loja(loja.id)) : db.loja(loja.id));
+  const abrirSessao = (lojaId, dias = 30, para = '/painel', tipo = 'sessao') => { const t = newToken(); db.addToken(tokenHash(t), lojaId, tipo, dias * 24 * HORA); return ir(para, cookie(t, dias * 86_400)); };
   const exigirLoja = (req) => { const l = lojaAtual(req); if (!l) throw Object.assign(new HttpError(303, '', ''), { destino: '/entrar' }); return l; };
   const meuPedido = (req, id) => {
     const loja = exigirLoja(req); const p = existe(db.pedido(id));
@@ -206,6 +209,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     return false;
   }
   const tentarConferir = (pg) => conferirPagamento(pg).catch((err) => log.error(`Consulta do pagamento falhou: ${err.message}`));
+  const semResposta = (loja) => fechada(loja, config.seasonEnd);
   const podePagar = () => Boolean(payments) && Date.now() < config.seasonEnd;
   async function garantirCobranca(lojaId) {
     const aberto = db.pendingPayment(lojaId);
@@ -285,7 +289,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   function aplicarPrecos(p, form, precos) {
     p.itens.forEach((i, x) => {
       if (i.tenho || !form.has(`eco${x}`)) return;
-      const [eco, comp] = [lerPreco(form, `eco${x}`, i.eco), lerPreco(form, `comp${x}`, i.comp)];
+      const { eco, comp } = naOrdem({ eco: lerPreco(form, `eco${x}`, i.eco), comp: lerPreco(form, `comp${x}`, i.comp) });
       const mexeuNoPreco = eco !== i.eco || comp !== i.comp;
       const nome = umaLinha(form.get(`nome${x}`)).slice(0, 120);
       i.qtd = quantidade(form.get(`qtd${x}`), i.qtd);
@@ -329,11 +333,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   }
 
   const nomeDaLista = (l) => normal(`${l.escola}|${l.turma}`);
-  const telaAdmin = (extra = {}, status = 200) => page(views.admin({ config, lojas: db.lojas().map((l) => (l.montagem ? { ...l, faltam: faltandoPreco(l.id).length } : l)), receita: db.receita(), acervo: db.acervo().length, ...extra }), status);
+  const telaAdmin = (extra = {}, status = 200) => page(views.admin({ config, lojas: db.lojas().map((l) => (l.montagem || l.ajuda ? { ...l, faltam: faltandoPreco(l.id).length } : l)), receita: db.receita(), acervo: db.acervo().length, ...extra }), status);
   /** Depois que a papelaria cria a senha, ninguém entra na conta dela nem mexe no que é dela. */
-  function lojaEmMontagem(req, id) {
+  function lojaEmMontagem(req, id, comPedido = false) {
     exigirAdmin(req); const loja = existe(db.loja(id));
-    if (!loja.montagem) throw new HttpError(403, 'A loja já é da papelaria', 'A papelaria criou a própria senha, e o acesso para montar acabou. Peça para fazer a mudança com você.');
+    if (!loja.montagem && !(comPedido && loja.ajuda)) throw new HttpError(403, 'A loja já é da papelaria', 'O acesso para montar acabou. Se ela quiser ajuda, pode pedir o cadastro das listas na própria conta.');
     return loja;
   }
 
@@ -347,20 +351,20 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['GET', /^\/robots\.txt$/, () => ({ status: 200, type: 'text/plain', body: 'User-agent: *\nDisallow: /p/\nDisallow: /painel\nDisallow: /admin\n' })],
 
     /* Família */
-    ['GET', /^\/l\/([\w-]+)$/, (req, slug) => { const loja = existe(db.lojaPorSlug(slug)); return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja) })); }],
+    ['GET', /^\/l\/([\w-]+)$/, (req, slug) => { const loja = existe(db.lojaPorSlug(slug)); if (semResposta(loja)) return page(views.lojaFechada({ config, loja })); return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja) })); }],
     ['GET', /^\/l\/([\w-]+)\/logo$/, (req, slug) => { const { tipo, bytes } = existe(db.logo(existe(db.lojaPorSlug(slug)).id)); return { status: 200, type: tipo, body: Buffer.from(bytes), headers: { 'cache-control': 'public, max-age=604800' } }; }],
     ['GET', /^\/l\/([\w-]+)\/t\/([\w-]+)$/, (req, slug, turma) => {
-      const loja = existe(db.lojaPorSlug(slug)); const listas = db.listas(loja.id); const l = listas.find((x) => linkDaTurma(listas, x) === turma);
+      const loja = existe(db.lojaPorSlug(slug)); if (semResposta(loja)) return page(views.lojaFechada({ config, loja })); const listas = db.listas(loja.id); const l = listas.find((x) => linkDaTurma(listas, x) === turma);
       return l ? page(views.umaTurma({ config, loja, l })) : ir(`/l/${slug}`);
     }],
     ['POST', /^\/l\/([\w-]+)\/lista$/, async (req, slug) => {
-      const loja = existe(db.lojaPorSlug(slug)); limite(`turma:${ip(req)}`, 300, OUTRA_REDE); // escolher uma lista pronta não custa nada, e muitas famílias saem pelo mesmo endereço
+      const loja = existe(db.lojaPorSlug(slug)); if (semResposta(loja)) return ir(`/l/${slug}`); limite(`turma:${ip(req)}`, 300, OUTRA_REDE); // escolher uma lista pronta não custa nada, e muitas famílias saem pelo mesmo endereço
       const l = db.lista(loja.id, (await formulario(req)).get('lista') ?? '');
       if (!l) return page(views.mandarLista({ config, loja, listas: db.listas(loja.id), podeFoto: podeFoto(loja), erro: 'Escolha a escola e a turma.' }), 400);
       return ir(`/p/${db.criarPedido(loja.id, { itens: l.itens, origem: `${l.escola}, ${l.turma}` })}`);
     }],
     ['POST', /^\/l\/([\w-]+)$/, async (req, slug) => {
-      const loja = existe(db.lojaPorSlug(slug));
+      const loja = existe(db.lojaPorSlug(slug)); if (semResposta(loja)) return ir(`/l/${slug}`);
       // Muitas famílias dividem o mesmo IP na rede do celular e no Wi-Fi da loja.
       limite(`lista:${ip(req)}`, 60, OUTRA_REDE);
       const form = await envio(req);
@@ -416,7 +420,8 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       return !p && erro ? telaFamilia(req, db.pedido(id), { erro }, 409) : ir(`/p/${id}`);
     }],
     ['POST', /^\/p\/([\w-]+)\/renovar$/, (req, id) => {
-      existe(db.pedido(id)); const p = renovar(id);
+      const antes = existe(db.pedido(id)); if (semResposta(db.loja(antes.loja_id))) return ir(`/p/${id}`);
+      const p = renovar(id);
       if (p && respondeNaHora(p, db.loja(p.loja_id))) db.enviar(id, true);
       return ir(`/p/${id}`);
     }],
@@ -467,7 +472,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Papelaria */
-    ['GET', /^\/painel$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); const pedidos = db.pedidos(id); return page(views.painel({ config, loja: db.loja(id), pedidos, ...(!pedidos.length && { listas: db.listas(id).length, faltam: faltandoPreco(id).length }) })); }],
+    ['GET', /^\/painel$/, async (req) => { const loja = exigirLoja(req); const { id } = loja; await tentarConferir(db.pendingPayment(id)); const pedidos = db.pedidos(id); return page(views.painel({ config, loja: deNovo(loja) ?? db.loja(id), pedidos, ...(!pedidos.length && { listas: db.listas(id).length, faltam: faltandoPreco(id).length }) })); }],
     ['GET', /^\/painel\/novidades$/, (req, _, __, url) => {
       const pedidos = db.pedidos(exigirLoja(req).id); const agora = Date.now(); const desde = Number(url.searchParams.get('desde')) || agora;
       return json({ atual: views.assinatura(pedidos), agora, novos: views.novidades(pedidos, desde, agora) });
@@ -531,7 +536,8 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['GET', /^\/painel\/p\/([\w-]+)\/ajustar$/, (req, id) => { const { loja, p } = meuPedido(req, id); return ['separar', 'pronto'].includes(p.etapa) ? page(views.ajustarPedido({ config, loja, p })) : ir(`/painel/p/${id}`); }],
     ['POST', /^\/painel\/p\/([\w-]+)\/ajustar$/, async (req, id) => {
       const { loja } = meuPedido(req, id); const form = await formulario(req); const precos = db.precos(loja.id); let erro; let tentou;
-      db.mudar(id, ['separar', 'pronto'], (q) => { tentou = q; erro = ajustar(q, form, precos); return !erro; });
+      // Outra pessoa ajustou este pedido com esta tela aberta: salvar por cima desfaria a mudança dela.
+      db.mudar(id, ['separar', 'pronto'], (q) => { tentou = q; erro = form.has('versao') && form.get('versao') !== String(q.mudou_em ?? '') ? 'Este pedido mudou em outra tela. Veja como ficou e faça a sua mudança de novo.' : ajustar(q, form, precos); return !erro; });
       return erro ? page(views.ajustarPedido({ config, loja, p: tentou, erro, extra: (form.get('extra') ?? '').slice(0, 2000) }), 400) : ir(`/painel/p/${id}`);
     }],
     ['POST', /^\/painel\/p\/([\w-]+)\/cancelar$/, (req, id) => { meuPedido(req, id); cancelar(id, 'loja'); return ir(`/painel/p/${id}`); }],
@@ -585,7 +591,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     /* Listas das escolas */
     ['GET', /^\/listas$/, (req, _, __, url) => telaListas(exigirLoja(req), { precosSalvos: url.searchParams.has('precos'), v: { escola: umaLinha(url.searchParams.get('escola')).slice(0, 80) } })],
     ['POST', /^\/listas$/, async (req) => {
-      const loja = exigirLoja(req); const form = await formulario(req); const varias = form.get('varias');
+      const loja = exigirLoja(req); const form = await formulario(req, 1_000_000); const varias = form.get('varias');
       const [escola, turma] = lerTitulo(form); const texto = (form.get('itens') ?? '').slice(0, 6000);
       const { listas: novas, erros } = varias === null ? lerListas(`# ${escola.replace(/[#|]/g, ' ')} | ${turma.replace(/[#|]/g, ' ')}\n${texto.replace(/^\s*#/gm, '')}`) : lerListas(varias.slice(0, 280_000));
       if (!novas.length && !erros.length) erros.push('Cole pelo menos uma lista.');
@@ -631,6 +637,8 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['POST', /^\/listas\/([\w-]+)$/, async (req, id) => {
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id); const l = existe(db.lista(loja.id, id));
+      // Os campos vão por posição. Se a lista mudou em outra tela, salvar por cima trocaria um item pelo outro.
+      if (form.has('antes') && form.get('antes') !== views.versaoDaLista(l)) return telaLista(req, loja, id, { mudou: true }, 409);
       l.itens = precificar(l.itens, precos); aplicarPrecos(l, form, precos); lembrarPrecos(loja.id, l);
       l.itens = [...l.itens.filter((i) => !i.falta), ...lerTexto((form.get('extra') ?? '').slice(0, 2000))].slice(0, MAX_ITENS);
       if (!l.itens.length) db.apagarLista(loja.id, id); else db.mudarLista(loja.id, id, limpar(l.itens));
@@ -706,6 +714,22 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       db.mudarCor(loja.id, cor);
       return ir('/loja?salvo');
     }],
+    /* Quem se cadastrou sozinho pede o cadastro das listas, e deixa a gente entrar até encerrar. */
+    ['POST', /^\/loja\/ajuda$/, async (req) => {
+      const loja = exigirLoja(req); const pedir = (await formulario(req)).get('acao') === 'pedir';
+      if (loja.montagem && !loja.visita) return ir('/painel');
+      if (pedir) db.pedirAjuda(loja.id); else db.encerrarAjuda(loja.id);
+      return ir(pedir ? '/listas#ajuda' : loja.visita ? `/admin/${loja.id}` : '/loja?salvo');
+    }],
+    ['POST', /^\/loja\/senha$/, async (req) => {
+      const loja = exigirLoja(req); limite(`senha:${loja.id}`, 10); const form = await formulario(req); const nova = lerSenha(form.get('nova'));
+      const de = (erro, status = 400) => page(views.minhaLoja({ config, loja, erro }), status);
+      if (loja.montagem) return ir('/loja');
+      if (!nova) return de('A senha nova precisa ter pelo menos 10 caracteres.');
+      if (!await checkPassword((form.get('atual') ?? '').slice(0, 200), loja.senha)) return de('A senha atual não confere. Nada mudou.', 401);
+      db.trocarSenha(loja.id, await hashPassword(nova));
+      return abrirSessao(loja.id, 30, '/loja?salvo');
+    }],
     ['POST', /^\/loja\/apagar$/, async (req) => {
       const loja = exigirLoja(req); limite(`apagar:${loja.id}`, 10);
       if (!await checkPassword(((await formulario(req)).get('senha') ?? '').slice(0, 200), loja.senha)) return page(views.minhaLoja({ config, loja, erro: 'Senha incorreta. A conta não foi apagada.' }), 401);
@@ -714,7 +738,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Plano */
-    ['GET', /^\/plano$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); const payment = db.pendingPayment(id); return page(views.plano({ config, loja: db.loja(id), payment, link: payment && `${base(req)}/pagar/${payment.id}`, podePagar: podePagar() })); }],
+    ['GET', /^\/plano$/, async (req) => { const loja = exigirLoja(req); const { id } = loja; await tentarConferir(db.pendingPayment(id)); const payment = db.pendingPayment(id); return page(views.plano({ config, loja: deNovo(loja) ?? db.loja(id), payment, link: payment && `${base(req)}/pagar/${payment.id}`, podePagar: podePagar() })); }],
     ['GET', /^\/plano\/status$/, async (req) => { const { id } = exigirLoja(req); await tentarConferir(db.pendingPayment(id)); return json({ etapa: db.pendingPayment(id) ? 'PENDING' : 'FIM' }); }],
     ['POST', /^\/plano\/pagar$/, async (req) => {
       const loja = exigirLoja(req); limite(`pagar:${loja.id}`, 10);
@@ -764,7 +788,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
     ['GET', /^\/admin\/listas$/, (req) => { exigirAdmin(req); return page(views.acervo({ config, listas: db.acervo() })); }],
     ['POST', /^\/admin\/listas$/, async (req) => {
-      exigirAdmin(req); const varias = ((await formulario(req)).get('varias') ?? '').slice(0, 280_000); const { listas: novas, erros } = lerListas(varias);
+      exigirAdmin(req); const varias = ((await formulario(req, 1_000_000)).get('varias') ?? '').slice(0, 280_000); const { listas: novas, erros } = lerListas(varias);
       if (!novas.length && !erros.length) erros.push('Cole pelo menos uma lista.');
       if (db.acervo().length + novas.length > MAX_ACERVO) throw new HttpError(400, 'Listas demais', `Você pode guardar até ${MAX_ACERVO.toLocaleString('pt-BR')} listas. Tire as antigas.`);
       db.guardarNoAcervo(novas);
@@ -774,19 +798,20 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['GET', /^\/admin\/([\w-]+)$/, (req, id, _, url) => {
       exigirAdmin(req); const loja = existe(db.lojas().find((l) => l.id === id));
       const jaTem = new Set(db.listas(id).map(nomeDaLista));
-      return page(views.adminLoja({ config, loja, faltam: faltandoPreco(id).length, acervo: loja.montagem ? db.acervo().map((l) => ({ ...l, jaTem: jaTem.has(nomeDaLista(l)) })) : [], link: `${base(req)}/l/${loja.slug}`, trazidas: Number(url.searchParams.get('trazidas')) || 0, podeLiberar: Date.now() < config.seasonEnd }));
+      return page(views.adminLoja({ config, loja, faltam: faltandoPreco(id).length, acervo: loja.montagem || loja.ajuda ? db.acervo().map((l) => ({ ...l, jaTem: jaTem.has(nomeDaLista(l)) })) : [], link: `${base(req)}/l/${loja.slug}`, trazidas: Number(url.searchParams.get('trazidas')) || 0, podeLiberar: Date.now() < config.seasonEnd }));
     }],
     // Só as turmas que a loja ainda não tem: trazer não passa por cima do que já foi conferido ali.
     ['POST', /^\/admin\/([\w-]+)\/listas$/, async (req, id) => {
-      const loja = lojaEmMontagem(req, id); const escolas = new Set((await formulario(req)).getAll('escola')); const jaTem = new Set(db.listas(id).map(nomeDaLista));
+      const loja = lojaEmMontagem(req, id, true); const escolas = new Set((await formulario(req)).getAll('escola')); const jaTem = new Set(db.listas(id).map(nomeDaLista));
       const novas = db.acervo().filter((l) => escolas.has(l.escola) && !jaTem.has(nomeDaLista(l)));
       if (novas.length) guardarListas(loja, novas);
       return ir(`/admin/${id}${novas.length ? `?trazidas=${novas.length}` : ''}`);
     }],
     ['POST', /^\/admin\/([\w-]+)\/montar$/, async (req, id) => {
-      lojaEmMontagem(req, id); const para = (await formulario(req)).get('para');
-      return abrirSessao(id, 1, ['/painel', '/listas/precos', '/listas#na-hora', '/precos', '/loja', '/divulgar', '/plano'].includes(para) ? para : '/listas');
+      const loja = lojaEmMontagem(req, id, true); const para = (await formulario(req)).get('para');
+      return abrirSessao(id, 1, ['/painel', '/listas/precos', '/listas#na-hora', '/precos', '/loja', '/divulgar', '/plano'].includes(para) ? para : '/listas', loja.montagem ? 'sessao' : 'ajuda');
     }],
+    ['POST', /^\/admin\/([\w-]+)\/terminei$/, (req, id) => { exigirAdmin(req); existe(db.loja(id)); db.encerrarAjuda(id); return ir(`/admin/${id}`); }],
     ['POST', /^\/admin\/([\w-]+)\/apagar$/, (req, id) => {
       const loja = lojaEmMontagem(req, id);
       if (pago(loja)) throw new HttpError(403, 'Esta loja tem plano ativo', 'Para apagar, volte antes o plano para o teste.');
@@ -806,7 +831,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   ];
 
   async function atender(req) {
-    const url = new URL(req.url, 'http://interno');
+    let url; try { url = new URL(req.url, 'http://interno'); } catch { throw new HttpError(400, 'Endereço inválido', 'Confira o link e tente de novo.'); }
     const metodo = req.method === 'HEAD' ? 'GET' : req.method;
     if (metodo === 'GET' && Object.hasOwn(ASSETS, url.pathname)) {
       const { type, body, menor, marca } = ASSETS[url.pathname]; const compacto = menor && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
