@@ -7,7 +7,7 @@ import { checkPassword, hashPassword, newToken, senhaAntiga, tipoDeArquivo, toke
 import { DA_LOJA, fechada, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
 import { centavos, codigoPara, precoValido, lerListas, doPreco, naOrdem, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
-import { MAX_LINHAS, lerPlanilha, procurarNaPlanilha } from './tabela.js';
+import { MAX_LINHAS, lerPlanilha, porExtenso, procurarNaPlanilha } from './tabela.js';
 import { isStripeAuthentic, isWebhookAuthentic } from './payments.js';
 import * as views from './views.js';
 
@@ -285,15 +285,30 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   /** O preço de um campo. O que não dá para entender não vira preço: fica o que já valia. */
   const lerPreco = (form, campo, antes = null) => (precoValido(form.get(campo)) ? centavos(form.get(campo)) : antes);
   const naoLidos = (form) => [...form].filter(([k, v]) => /^(eco|comp):/.test(k) && !precoValido(v)).length;
-  /** Aplica ao pedido o que a papelaria digitou. */
+  /** Enquanto a lista não foi respondida, vale a tabela de hoje. Depois de enviada, o preço é o que a família viu. */
+  function precosDeHoje(p, precos) {
+    for (const i of p.itens) {
+      const v = precos[i.codigo]; if ((!p.enviado_em || preco(i, 'eco') === null) && v && preco(v, 'eco') !== null) Object.assign(i, doPreco(v));
+      i.falta ??= Boolean(v?.falta); // depois que a papelaria salva o pedido, vale o que ela marcou nele
+    }
+    return p;
+  }
+  /** O nome que a loja escreve na tabela dela: "Cad univ" é o caderno universitário. */
+  const codigoDaTabela = (nome, precos) => { const c = codigoPara(nome, precos); if (!c.startsWith('proprio:') || precos[c]) return c; const d = codigoPara(porExtenso(nome), precos); return d.startsWith('proprio:') ? c : d; };
+  const lerVisto = (form) => { try { const v = JSON.parse(form.get('visto')); return Array.isArray(v) ? v : []; } catch { return []; } };
+  /** Aplica ao pedido o que a papelaria digitou. A tela diz como recebeu cada item, e só vale o que mudou nela:
+   * o resto fica como está agora, com o preço que outra pessoa acabou de corrigir. Devolve os itens que ganharam outro preço. */
   function aplicarPrecos(p, form, precos) {
+    const visto = lerVisto(form); const mudados = new Set();
     p.itens.forEach((i, x) => {
       if (i.tenho || !form.has(`eco${x}`)) return;
-      const { eco, comp } = naOrdem({ eco: lerPreco(form, `eco${x}`, i.eco), comp: lerPreco(form, `comp${x}`, i.comp) });
-      const mexeuNoPreco = eco !== i.eco || comp !== i.comp;
-      const nome = umaLinha(form.get(`nome${x}`)).slice(0, 120);
-      i.qtd = quantidade(form.get(`qtd${x}`), i.qtd);
-      i.falta = form.has(`falta${x}`);
+      const [vEco, vComp, vQtd, vFalta, vNome] = Array.isArray(visto[x]) ? visto[x] : [i.eco, i.comp, i.qtd, i.falta ? 1 : 0, i.nome];
+      const mexeu = (o, antes) => { const v = lerPreco(form, `${o}${x}`, antes ?? null); return v === (antes ?? null) ? i[o] ?? null : v; };
+      const { eco, comp } = naOrdem({ eco: mexeu('eco', vEco), comp: mexeu('comp', vComp) });
+      const mexeuNoPreco = eco !== (i.eco ?? null) || comp !== (i.comp ?? null); if (mexeuNoPreco) mudados.add(i);
+      const escrito = umaLinha(form.get(`nome${x}`)).slice(0, 120); const nome = escrito === vNome ? i.nome : escrito;
+      const q = quantidade(form.get(`qtd${x}`), vQtd); if (q !== vQtd) i.qtd = q;
+      if (Number(form.has(`falta${x}`)) !== vFalta) i.falta = form.has(`falta${x}`); else i.falta = Boolean(i.falta);
       Object.assign(i, { eco, comp });
       if (nome && nome !== i.nome) {
         i.codigo = codigoPara(nome, precos);
@@ -302,8 +317,10 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
         if (!mexeuNoPreco) Object.assign(i, doPreco(precos[i.codigo])); else i.marcas = precos[i.codigo]?.marcas;
       }
     });
+    return mudados;
   }
-  const lembrarPrecos = (lojaId, p) => db.guardarPrecos(lojaId, orcaveis(p).filter((i) => i.eco !== null || i.comp !== null).map((i) => [i.codigo, { nome: i.nome, eco: i.eco, comp: i.comp }]));
+  /** Só o que foi digitado agora: um pedido antigo não pode levar a tabela de volta ao preço antigo. */
+  const lembrarPrecos = (lojaId, p, mudados, precos) => db.guardarPrecos(lojaId, orcaveis(p).filter((i) => preco(i, 'eco') !== null && (mudados.has(i) || !precos[i.codigo] || preco(precos[i.codigo], 'eco') === null)).map((i) => [i.codigo, { nome: i.nome, eco: i.eco, comp: i.comp }]));
 
   /** Lista de escola, pedida sem mudar os itens, com tudo precificado: a loja pode deixar responder sozinha. */
   const respondeNaHora = (p, loja) => Boolean(loja.na_hora && p.origem && orcaveis(p).length && !p.itens.some((i) => i.extra) && !semPreco(p).length);
@@ -472,7 +489,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Papelaria */
-    ['GET', /^\/painel$/, async (req) => { const loja = exigirLoja(req); const { id } = loja; await tentarConferir(db.pendingPayment(id)); const pedidos = db.pedidos(id); return page(views.painel({ config, loja: deNovo(loja) ?? db.loja(id), pedidos, ...(!pedidos.length && { listas: db.listas(id).length, faltam: faltandoPreco(id).length }) })); }],
+    ['GET', /^\/painel$/, async (req) => { const loja = exigirLoja(req); const { id } = loja; await tentarConferir(db.pendingPayment(id)); const pedidos = db.pedidos(id); if (pedidos.some((p) => p.etapa === 'orcar')) { const precos = db.precos(id); for (const p of pedidos) if (p.etapa === 'orcar') precosDeHoje(p, precos); } return page(views.painel({ config, loja: deNovo(loja) ?? db.loja(id), pedidos, ...(!pedidos.length && { listas: db.listas(id).length, faltam: faltandoPreco(id).length }) })); }],
     ['GET', /^\/painel\/novidades$/, (req, _, __, url) => {
       const pedidos = db.pedidos(exigirLoja(req).id); const agora = Date.now(); const desde = Number(url.searchParams.get('desde')) || agora;
       return json({ atual: views.assinatura(pedidos), agora, novos: views.novidades(pedidos, desde, agora) });
@@ -480,20 +497,14 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     ['GET', /^\/painel\/itens$/, (req) => { const loja = exigirLoja(req); return page(views.itensJuntos({ config, loja, pedidos: db.pedidos(loja.id) })); }],
     ['GET', /^\/painel\/p\/([\w-]+)$/, (req, id) => {
       const { loja, p } = meuPedido(req, id);
-      if (p.etapa === 'orcar') { // preços aprendidos depois que a lista chegou
-        const precos = db.precos(loja.id);
-        p.itens.forEach((i) => {
-          if (i.eco === null && i.comp === null) Object.assign(i, doPreco(precos[i.codigo]));
-          i.falta ??= Boolean(precos[i.codigo]?.falta); // depois que a papelaria salva o pedido, vale o que ela marcou nele
-        });
-      }
+      if (p.etapa === 'orcar') precosDeHoje(p, db.precos(loja.id));
       return telaLoja(req, loja, p);
     }],
     ['POST', /^\/painel\/p\/([\w-]+)\/enviar$/, async (req, id) => {
       const { loja } = meuPedido(req, id); const form = await formulario(req); const precos = db.precos(loja.id);
-      const p = db.mudar(id, ['orcar'], (q) => { aplicarPrecos(q, form, precos); });
+      let mudados; const p = db.mudar(id, ['orcar'], (q) => { mudados = aplicarPrecos(precosDeHoje(q, precos), form, precos); });
       if (!p) return ir(`/painel/p/${id}`);
-      lembrarPrecos(loja.id, p);
+      lembrarPrecos(loja.id, p, mudados, precos);
       if (form.get('acao') === 'salvar') return ir('/painel');
       const falta = semPreco(p).length;
       if (!orcaveis(p).length) return telaLoja(req, loja, p, 'Deixe pelo menos um item para orçar.', 400);
@@ -639,7 +650,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       const loja = exigirLoja(req); const form = await formulario(req); const precos = db.precos(loja.id); const l = existe(db.lista(loja.id, id));
       // Os campos vão por posição. Se a lista mudou em outra tela, salvar por cima trocaria um item pelo outro.
       if (form.has('antes') && form.get('antes') !== views.versaoDaLista(l)) return telaLista(req, loja, id, { mudou: true }, 409);
-      l.itens = precificar(l.itens, precos); aplicarPrecos(l, form, precos); lembrarPrecos(loja.id, l);
+      l.itens = precificar(l.itens, precos); lembrarPrecos(loja.id, l, aplicarPrecos(l, form, precos), precos);
       l.itens = [...l.itens.filter((i) => !i.falta), ...lerTexto((form.get('extra') ?? '').slice(0, 2000))].slice(0, MAX_ITENS);
       if (!l.itens.length) db.apagarLista(loja.id, id); else db.mudarLista(loja.id, id, limpar(l.itens));
       return ir(l.itens.length ? `/listas/${id}?salvo` : '/listas');
@@ -686,7 +697,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       }
       const { linhas, erros } = lido;
       if (Object.keys(precos).length + linhas.length > 3000) throw new HttpError(400, 'Tabela grande demais', 'Cole até 3.000 produtos, só os de material escolar.');
-      db.guardarPrecos(loja.id, linhas.map(({ nome, eco, comp }) => { const c = codigoPara(nome, precos); return [c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, nome), eco, comp }]; }));
+      db.guardarPrecos(loja.id, linhas.map(({ nome, eco, comp }) => { const c = codigoDaTabela(nome, precos); return [c, { nome: precos[c]?.nome ?? nomeDoCodigo(c, nome), eco, comp }]; }));
       return erros.length || !linhas.length ? page(views.tabelaDePrecos({ config, loja, precos: db.precos(loja.id), nasListas: codigosDasListas(loja.id), erros: erros.length ? erros : ['Nenhum preço encontrado.'], colado: erros.join('\n') }), 400) : ir('/precos?salvo');
     }],
     ['GET', /^\/divulgar$/, (req) => { const loja = exigirLoja(req); return page(views.divulgar({ config, loja, link: `${base(req)}/l/${loja.slug}` })); }],
