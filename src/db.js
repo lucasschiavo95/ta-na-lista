@@ -162,6 +162,8 @@ export function openDb(path) {
     apagarToken: (hash) => run('delete from sessoes where token=?', hash),
     /** Trocar a senha encerra todas as sessões e links de redefinição, inclusive o acesso de quem montou a loja. */
     /** Devolve false se o e-mail já é de outra conta. */
+    /** A mesma senha, guardada de um jeito mais forte: ninguém sai da conta. */
+    reforcarSenha: (id, antes, senha) => run('update lojas set senha=? where id=? and senha=?', senha, id, antes),
     trocarSenha: (id, senha, email) => transaction(() => {
       if (email && one('select 1 from lojas where email=? and id<>?', email, id)) return false;
       run('update lojas set senha=?, montagem=0, email=coalesce(?,email) where id=?', senha, email ?? null, id); run('delete from sessoes where loja_id=?', id);

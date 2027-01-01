@@ -514,7 +514,7 @@ ${pago(loja) ? html`<p class="aviso">Está tudo pago. Boas vendas!</p>` : podePa
 const simples = (p) => pagina({ ...p, corpo: html`<div class="coluna texto">${p.corpo}</div>` });
 const SENHA = 'Pelo menos 10 caracteres. Pode ser uma frase curta.';
 export const criarConta = ({ config, erro, v = {} }) => simples({
-  config, noindex: false, titulo: 'Criar conta | Tá na Lista',
+  config, noindex: false, titulo: 'Criar conta | Tá na Lista', descricao: 'Crie a conta da sua papelaria e teste o orçamento de listas escolares de graça, sem cartão.',
   corpo: html`<h1>Crie a conta da sua papelaria</h1><p>${ENVIOS_TESTE} orçamentos grátis, sem cartão.</p>${alerta(erro)}<form method="post" action="/criar-conta">${Object.hasOwn(CORES, v.cor ?? '') && html`<input type="hidden" name="cor" value="${v.cor}">`}
 ${campo('nome', 'Nome da papelaria', { value: v.nome, autocomplete: 'organization', max: 60 })}${campo('whatsapp', 'WhatsApp da loja, com DDD', { value: v.whatsapp, type: 'tel', autocomplete: 'tel-national', max: 25, dica: 'As famílias falam com você por ele.' })}${campo('endereco', 'Endereço para retirada (opcional)', { value: v.endereco, opcional: true, max: 160 })}${campo('email', 'E-mail para entrar', { type: 'email', value: v.email, autocomplete: 'email' })}${campo('senha', 'Senha', { type: 'password', autocomplete: 'new-password', min: 10, max: 200, dica: SENHA })}
 <p class="nota">Ao criar a conta, você concorda com os <a href="/termos">termos</a> e a <a href="/privacidade">privacidade</a>.</p><button>Criar conta</button></form><p>Já tem conta? <a href="/entrar">Entrar</a></p>`,
@@ -601,7 +601,7 @@ ${listas.length > 0 && html`<details class="folha"><summary>Copiar todas em text
 const dono = (config) => config.sellerName || 'a pessoa responsável pelo Tá na Lista';
 const contatoDe = (config) => (config.contactWhatsapp && !config.contactEmail ? `pelo WhatsApp ${fone(config.contactWhatsapp)}` : config.contactEmail ? `pelo e-mail ${config.contactEmail}` : 'pelo contato no rodapé');
 export const privacidade = (config) => simples({
-  config, noindex: false, titulo: 'Privacidade | Tá na Lista',
+  config, noindex: false, titulo: 'Privacidade | Tá na Lista', descricao: 'Quais dados da papelaria e da família o Tá na Lista guarda, para que servem e quando são apagados.',
   corpo: html`<h1>Privacidade</h1><p>Quem cuida dos seus dados é ${dono(config)}. Fale com a gente ${contatoDe(config)}.</p>
 <h2>Se você mandou uma lista ou foi atendido no balcão</h2><ul><li>Guardamos ${config.fotos && 'a foto, '}os itens, o seu nome e o seu WhatsApp, para a papelaria escolhida montar o orçamento.</li>${config.fotos && html`<li>A foto ou o PDF é lido por inteligência artificial da Anthropic, uma empresa dos Estados Unidos, que pode guardar o conteúdo por até 30 dias por segurança.</li>`}<li>Não precisamos do nome da criança. Se ele aparecer na foto, cubra antes de mandar.</li><li>Quem tem o link do pedido consegue ver o pedido. Compartilhe só com quem precisa.</li></ul>
 <h2>Se você é papelaria</h2><p>Guardamos nome, logotipo, WhatsApp, endereço, horário, e-mail, preços, um resumo da senha que não permite descobri-la e a situação de cada pagamento, processado ${config.stripeKey ? 'pela Stripe. O número do cartão fica só com ela' : config.abacatePayKey ? 'pela AbacatePay' : 'por uma empresa de pagamentos'}. Se você contratou a montagem, entramos na sua conta para cadastrar as listas e os preços. Esse acesso acaba quando você cria a sua senha. As listas de escola que nós cadastramos podem servir para montar outras papelarias; os seus preços, não.</p>
@@ -610,7 +610,7 @@ export const privacidade = (config) => simples({
 <h2>Seus direitos</h2><p>Você pode pedir acesso, correção ou exclusão dos seus dados ${contatoDe(config)}.</p>`,
 });
 export const termos = (config) => simples({
-  config, noindex: false, titulo: 'Termos | Tá na Lista',
+  config, noindex: false, titulo: 'Termos | Tá na Lista', descricao: 'O que está incluído no Tá na Lista, como funcionam o teste, o pagamento único e a desistência em 7 dias.',
   corpo: html`<h1>Termos de uso</h1><p>O serviço é oferecido por ${dono(config)}.</p>
 <h2>O que o Tá na Lista faz</h2><p>${config.fotos ? 'Lê listas de material escolar' : 'Organiza listas de material escolar'} e ajuda a papelaria a montar e enviar orçamentos. O reconhecimento dos itens é automático e pode errar: a família e a papelaria precisam conferir.</p>
 <h2>O que cabe à papelaria</h2><ul><li>Conferir itens, preços e estoque, inclusive do que nós cadastramos, e cumprir o orçamento durante a validade.</li><li>Manter os preços e os produtos em falta em dia se ligar a resposta na hora, porque o orçamento sai sem revisão.</li><li>Usar os dados das famílias só para atender o pedido.</li><li>Receber o pagamento, emitir a nota e cuidar de trocas.</li></ul>

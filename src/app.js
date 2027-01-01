@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { renderSVG } from 'uqr';
-import { checkPassword, hashPassword, newToken, tipoDeArquivo, tokenHash } from './auth.js';
+import { checkPassword, hashPassword, newToken, senhaAntiga, tipoDeArquivo, tokenHash } from './auth.js';
 import { DA_LOJA, fechadoNaLoja, feitoNaLoja, pago, temEmail } from './db.js';
 import { createFila } from './fila.js';
 import { centavos, codigoPara, precoValido, lerListas, doPreco, linkDaTurma, lerTexto, temMaterial, nomeDoCodigo, normal, orcaveis, precificar, preco, semPreco } from './logica.js';
@@ -44,8 +44,8 @@ const ASSETS = {
   '/exemplo/algarismos.woff2': ['public/fonts/algarismos.woff2', 'font/woff2'],
   '/exemplo/estilo.css': ['public/estilo.css', 'text/css; charset=utf-8'],
 };
-for (const [url, [path, type]] of Object.entries(ASSETS)) { const body = ler(path); ASSETS[url] = { type, body, menor: /^(text|image\/svg|application)/.test(type) ? gzipSync(body, { level: 9 }) : null }; }
-const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg">');
+for (const [url, [path, type]] of Object.entries(ASSETS)) { const body = ler(path); ASSETS[url] = { type, body, menor: /^(text|image\/svg|application)/.test(type) ? gzipSync(body, { level: 9 }) : null, marca: `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 16)}"` }; }
+const EXEMPLO = ler('demo/index.html').toString().replace(/<link rel="stylesheet"[^>]*>/, '<link rel="stylesheet" href="/fontes.css"><link rel="icon" href="/icone.svg"><meta name="description" content="Experimente o Tá na Lista sem criar conta: peça um orçamento como família e veja o pedido chegar na papelaria. Os preços são de exemplo.">').replace('<title>Tá na Lista</title>', '<title>Exemplo | Tá na Lista</title>');
 const CSP = "default-src 'none'; style-src 'self'; script-src 'self'; worker-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 const SEGURANCA = {
   'content-security-policy': CSP,
@@ -54,6 +54,8 @@ const SEGURANCA = {
   'x-frame-options': 'DENY',
   // O link de um pedido é o acesso a ele: não pode vazar para outros sites.
   'referrer-policy': 'no-referrer',
+  'cross-origin-opener-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   'cache-control': 'no-store',
 };
 
@@ -449,6 +451,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
       limite(`entrar:${ip(req)}`, 20); limite(`entrar:${email}`, 20);
       const loja = db.lojaPorEmail(email);
       if (!await checkPassword((form.get('senha') ?? '').slice(0, 200), loja?.senha)) return page(views.entrar({ config, email, erro: 'E-mail ou senha incorretos.' }), 401);
+      if (senhaAntiga(loja.senha)) db.reforcarSenha(loja.id, loja.senha, await hashPassword((form.get('senha') ?? '').slice(0, 200)));
       return abrirSessao(loja.id);
     }],
     ['POST', /^\/sair$/, (req) => { const loja = lojaAtual(req); const t = token(req); if (t) db.apagarToken(tokenHash(t)); return ir(loja?.montagem ? `/admin/${loja.id}` : '/', cookie('', 0)); }],
@@ -806,8 +809,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     const url = new URL(req.url, 'http://interno');
     const metodo = req.method === 'HEAD' ? 'GET' : req.method;
     if (metodo === 'GET' && Object.hasOwn(ASSETS, url.pathname)) {
-      const { type, body, menor } = ASSETS[url.pathname]; const compacto = menor && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
-      return { status: 200, type, body: compacto ? menor : body, headers: { ...(menor && { vary: 'accept-encoding' }), ...(compacto && { 'content-encoding': 'gzip' }), 'cache-control': /^\/(fonts|pdf)\//.test(url.pathname) ? 'public, max-age=604800' : 'public, max-age=300' } };
+      const { type, body, menor, marca } = ASSETS[url.pathname]; const compacto = menor && /\bgzip\b/.test(req.headers['accept-encoding'] ?? '');
+      const headers = { etag: marca, ...(menor && { vary: 'accept-encoding' }), 'cache-control': /^\/(fonts|pdf)\//.test(url.pathname) ? 'public, max-age=604800' : 'public, max-age=300' };
+      // O aparelho já tem este arquivo: responde só que nada mudou.
+      if ((req.headers['if-none-match'] ?? '').split(/\s*,\s*/).includes(marca)) return { status: 304, headers };
+      return { status: 200, type, body: compacto ? menor : body, headers: { ...headers, ...(compacto && { 'content-encoding': 'gzip' }) } };
     }
     // Formulários só podem vir das nossas páginas.
     const origem = req.headers['sec-fetch-site'];
@@ -828,6 +834,11 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }
     if (res.destroyed) return;
     if (out.type) res.setHeader('content-type', out.type);
+    // O painel da temporada tem centenas de pedidos: comprimido, abre rápido no 3G.
+    if (typeof out.body === 'string' && out.body.length > 1000) {
+      res.setHeader('vary', 'accept-encoding');
+      if (/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) { out.body = gzipSync(out.body); res.setHeader('content-encoding', 'gzip'); }
+    }
     res.writeHead(out.status, { ...SEGURANCA, ...out.headers });
     res.end(req.method === 'HEAD' ? undefined : out.body);
   });
