@@ -210,6 +210,7 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
   }
   const tentarConferir = (pg) => conferirPagamento(pg).catch((err) => log.error(`Consulta do pagamento falhou: ${err.message}`));
   const semResposta = (loja) => fechada(loja, config.seasonEnd);
+  const temporadaAcabou = () => views.recado({ config, titulo: 'A temporada terminou', texto: `O Tá na Lista funcionou até ${views.dia(config.seasonEnd)}. Quem já tem conta continua entrando para ver as listas e os preços.`, volta: '/entrar', rotulo: 'Entrar' });
   const podePagar = () => Boolean(payments) && Date.now() < config.seasonEnd;
   async function garantirCobranca(lojaId) {
     const aberto = db.pendingPayment(lojaId);
@@ -452,8 +453,9 @@ export function createApp({ config, db, leitor = null, payments = null, log = co
     }],
 
     /* Conta */
-    ['GET', /^\/criar-conta$/, (req, _, __, url) => (lojaAtual(req) ? ir('/painel') : page(views.criarConta({ config, v: { nome: umaLinha(url.searchParams.get('nome')).slice(0, 60), cor: url.searchParams.get('cor') } })))],
+    ['GET', /^\/criar-conta$/, (req, _, __, url) => (lojaAtual(req) ? ir('/painel') : Date.now() > config.seasonEnd ? page(temporadaAcabou()) : page(views.criarConta({ config, v: { nome: umaLinha(url.searchParams.get('nome')).slice(0, 60), cor: url.searchParams.get('cor') } })))],
     ['POST', /^\/criar-conta$/, async (req) => {
+      if (Date.now() > config.seasonEnd) return page(temporadaAcabou(), 403);
       const form = await formulario(req);
       const v = Object.fromEntries(['nome', 'whatsapp', 'endereco', 'email'].map((k) => [k, umaLinha(form.get(k)).slice(0, 160)]));
       v.cor = form.get('cor'); const de = (erro) => page(views.criarConta({ config, erro, v }), 400);

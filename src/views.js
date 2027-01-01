@@ -11,7 +11,8 @@ const n = (q, um, muitos) => `${q.toLocaleString('pt-BR')} ${q === 1 ? um : muit
 const fone = (d) => d.replace(/^(\d\d)(\d+)(\d{4})$/, '($1) $2-$3');
 const zap = (numero, texto) => `https://wa.me/55${numero}?text=${encodeURIComponent(texto)}`;
 export const daOpcao = (i) => i.opcao ?? 'eco';
-const valeAte = (p) => p.enviado_em + VALIDADE_DIAS * DAY;
+/** "Válido até 15/02" vale o dia 15 inteiro, no horário de Brasília (três horas a menos que o UTC). */
+const valeAte = (p) => { const t = p.enviado_em + VALIDADE_DIAS * DAY - 3 * 3_600_000; return t - (t % DAY) + DAY + 3 * 3_600_000 - 1; };
 export const vencido = (p, agora = Date.now()) => p.etapa === 'enviado' && valeAte(p) < agora;
 /** Hoje e amanhã em palavras: é o que decide se vale mandar um lembrete agora. */
 export const prazo = (p, agora = Date.now()) => { const d = dia(valeAte(p)); return vencido(p, agora) ? `venceu em ${d.slice(0, 5)}` : d === dia(agora) ? 'vence hoje' : d === dia(agora + DAY) ? 'vence amanhã' : `vale até ${d.slice(0, 5)}`; };

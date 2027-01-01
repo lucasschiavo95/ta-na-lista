@@ -56,11 +56,21 @@ for (const c of $$('input[inputmode=decimal]')) {
   c.addEventListener('input', conferir); conferir();
 }
 // Vírgula esquecida ou preços trocados: com a resposta na hora, o erro iria direto para a família.
-addEventListener('change', (e) => {
-  const c = e.target; const grupo = c.matches?.('input[inputmode=decimal]') && c.closest('.precos'); if (!grupo || !precoValido(c.value)) return;
+// Aparece e some durante a digitação, nunca ao sair do campo: se a página mudasse de altura nessa hora, o botão sairia de baixo do dedo e o envio se perderia.
+const duvidaDoPreco = (c, grupo) => {
+  if (!precoValido(c.value)) return '';
   const [eco, comp] = $$('input[inputmode=decimal]', grupo).map((i) => centavos(i.value)); const valor = centavos(c.value);
-  const nota = $('.confira-preco', grupo) ?? Object.assign(document.createElement('p'), { className: 'confira-preco' }); nota.setAttribute('role', 'status'); if (!nota.isConnected) grupo.append(nota);
-  nota.textContent = /^\d{3,}$/.test(c.value.trim()) ? `Vai ficar ${reais(valor)}. Se for ${reais(valor / 100)}, ponha a vírgula.` : eco !== null && comp !== null && eco > comp ? 'O econômico está mais caro que o completo. Ao salvar, os dois trocam de lugar.' : '';
+  if (/^\d{3,}$/.test(c.value.trim())) return `Vai ficar ${reais(valor)}. Se for ${reais(valor / 100)}, ponha a vírgula.`;
+  return eco !== null && comp !== null && eco > comp ? 'O econômico está mais caro que o completo. Ao salvar, os dois trocam de lugar.' : '';
+};
+addEventListener('input', (e) => {
+  const c = e.target; const grupo = c.matches?.('input[inputmode=decimal]') && c.closest('.precos'); if (!grupo) return;
+  let nota = $('.confira-preco', grupo); clearTimeout(grupo.espera); if (nota && !duvidaDoPreco(c, grupo)) nota.textContent = '';
+  grupo.espera = setTimeout(() => {
+    const texto = duvidaDoPreco(c, grupo); if (!texto && !nota) return;
+    if (!nota) { nota = Object.assign(document.createElement('p'), { className: 'confira-preco' }); nota.setAttribute('role', 'status'); grupo.append(nota); }
+    nota.textContent = texto;
+  }, 400);
 });
 // O endereço errado só aparece no dia em que a pessoa esquece a senha.
 for (const c of $$('input[type=email]')) {

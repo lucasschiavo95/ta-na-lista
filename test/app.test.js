@@ -155,7 +155,7 @@ test('orçamento vencido, contas, limpeza e administração', async () => {
   const a = await subir(); const ana = await a.loja();
   const id = await a.pedir(ana.slug, '1 caderno');
   await ana.post(`/painel/p/${id}/enviar`, { eco0: '10' });
-  const velho = Date.now() - (VALIDADE_DIAS * DAY + 1000);
+  const velho = Date.now() - ((VALIDADE_DIAS + 1) * DAY + 1000);
   a.db.mudar(id, ['enviado'], (p) => { p.enviado_em = velho; });
   await a.visita.post(`/p/${id}/confirmar`, { versao: velho });
   assert.equal(a.db.pedido(id).etapa, 'enviado'); assert.match(await a.visita.texto(`/p/${id}`), /venceu/);

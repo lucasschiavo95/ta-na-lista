@@ -106,3 +106,14 @@ test('o logo começa na mesma linha do título, e o rodapé fica em uma altura s
   }));
   await navegador.close(); a.close();
 });
+
+test('o aviso de preço não tira o botão de baixo do dedo', async () => {
+  const a = await subir({ leitor: null, payments: null }); const ana = await a.loja(); a.db.liberarPlano(ana.id, Date.now() + 9e8); const navegador = await chromium.launch(process.env.CHROMIUM_SANDBOX === '0' ? { args: ['--no-sandbox'] } : {}); const [name, value] = ana.cookie.split('=');
+  await Promise.all([[390, ['750', '7,50'], 750], [1280, ['750', '7,50'], 750], [390, ['750'], 75000], [1280, ['750'], 75000]].map(async ([width, valores, centavos]) => {
+    const id = await a.pedir(ana.slug, '1 coisa estranha'); const c = await navegador.newContext({ viewport: { width, height: 844 } }); await c.addCookies([{ name, value, url: a.base }]); const p = await c.newPage(); await p.goto(`${a.base}/painel/p/${id}`); const aviso = p.locator('.confira-preco');
+    for (const v of valores) { await p.fill('[name=eco0]', v); if (v === '750') { await aviso.filter({ hasText: 'ponha a vírgula' }).waitFor(); await p.locator('[name=comp0]').focus(); await p.locator('[name=eco0]').focus(); } }
+    const q = await p.locator('button[value=enviar]').boundingBox(); await p.mouse.move(q.x + q.width / 2, q.y + q.height / 2); await p.mouse.down(); await p.waitForTimeout(120); await p.mouse.up();
+    for (let k = 0; k < 40 && a.db.pedido(id).etapa !== 'enviado'; k += 1) await p.waitForTimeout(50); assert.deepEqual([a.db.pedido(id).etapa, a.db.pedido(id).itens[0].eco], ['enviado', centavos]); await c.close();
+  }));
+  await navegador.close(); a.close();
+});

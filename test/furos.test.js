@@ -31,7 +31,7 @@ test('plano terminado: a família fica sabendo antes de mandar a lista, e quem j
   const antes = a.db.pedidos(ana.id).length; for (const [u, b] of [[`/l/${ana.slug}/lista`, { lista: l.id }], [`/l/${ana.slug}`, { texto: '1 cola' }]]) assert.equal((await a.visita.post(u, b)).headers.get('location'), `/l/${ana.slug}`); assert.equal(a.db.pedidos(ana.id).length, antes);
   a.db.mudar(id, ['enviado'], (p) => { p.enviado_em -= 9 * 86_400_000; }); const t = await a.visita.texto(`/p/${id}`); assert.match(t, /venceu/); assert.doesNotMatch(t, /Pedir os preços de hoje/); await a.visita.post(`/p/${id}/renovar`); assert.equal(a.db.pedido(id).etapa, 'enviado');
   a.db.liberarPlano(ana.id, Date.now() + 9e9); assert.match(await a.visita.texto(`/l/${ana.slug}`), /Escolha a escola e a turma/); a.close();
-  const b = await subir({ payments: null, leitor: null, env: { SEASON_END: '2020-01-01' } }); const bia = await b.loja(); assert.match(await b.visita.texto(`/l/${bia.slug}`), /não está recebendo/, 'temporada acabou'); b.close();
+  const b = await subir({ payments: null, leitor: null, env: { SEASON_END: '2020-01-01' } }); const bia = b.db.loja(b.db.criarLoja({ nome: 'Papelaria da Bia', email: 'b@b.com', senha: 'x', whatsapp: '11955550100', endereco: '' })); assert.match(await b.visita.texto(`/l/${bia.slug}`), /não está recebendo/, 'temporada acabou'); b.close();
 });
 
 test('duas telas abertas: salvar a mais antiga não desfaz o que a outra mudou', async () => {

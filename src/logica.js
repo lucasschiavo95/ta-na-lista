@@ -147,13 +147,18 @@ export function reconhecer(texto) {
 
 const UNIDADES = /^(x\b|un(id(ade)?s?)?\b\.?|cx\b\.?|caixas?\b(?! (organizadora|plastica|surpresa|de (sapato|papelao|leite|ovos)))|pct\b\.?|pacotes?\b|pcts\b\.?|folhas?\b(?!.*\(\d+ folhas\)$)|fls?\b\.?|blocos? (?=de folhas)|potes?\b(?! (grandes? )?(de )?(tinta )?guache)|tubos?\b|rolos?\b|frascos?\b|jogos?\b(?! (pedagog|educativ|d[aeo] (memoria|tabuleiro|domino|dama|cartas|xadrez|encaixe|montar)))|estojos? (?=(de|com) (\d+ )?(lapis|giz|canet|hidro))|conjuntos?\b|resmas? (?=de))\s*(de |do |da |com )?/;
 /** O que vem junto da lista e não é material: recado, saudação e livro com editora. */
-const RECADO = /^([oa]s? [^\d(]*\b(dever(a|ao)|devem?|podem?|podera(o)?|precisam?|sera(o)?) |obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|total\b|(rua|avenida|av\.|travessa|praca|alameda|rodovia|estrada) .*\d|(tel|telefone|fone|whatsapp|cep|cnpj|e-?mail|site|instagram)\b ?[.:\d(]|.*(\bwww\.|@\w|\bcep\b|\(\d\d\) ?9?\d{4}[- ]?\d{4})|reuniao|(paradidatic|didatic)os?$|inicio das aulas|a? ?(coordenacao|direcao|secretaria|equipe)\b|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b|\bed\. |\bautor(a|es)?\b/;
+const RECADO = /^([oa]s? [^\d(]*\b(dever(a|ao)|devem?|podem?|podera(o)?|precisam?|sera(o)?) |obs.*\bnao\b|pagina \d|(quant|qtde?|item|itens)\b.*\b(material|materiais|descricao|produto|quant)|nao |data de |bom dia|boa (tarde|noite)|oi\b|ola\b|segue|trazer ((o |com )?nome|n[oa]s?|em|ate|tudo|junto)\b|(voces? )?(pode|podem|poderia|consegue|conseguem) |quanto (fica|custa|sai|da)|qua(l|is) |gostaria|aguardo|preciso d[oe] (um )?(orcamento|valor|preco)|me (passa|manda|envia)|grat[oa]\b|qualquer duvida|duvidas|beijos|bjs|abracos|att\b|atenciosamente|obrigad|entrega|uniforme|tod[oa]s? (o |os |a |as )|favor|por favor|importante|atencao|total\b|(rua|avenida|av\.|travessa|praca|alameda|rodovia|estrada) .*\d|(tel|telefone|fone|whatsapp|cep|cnpj|e-?mail|site|instagram)\b ?[.:\d(]|.*(\bwww\.|@\w|\bcep\b|\(\d\d\) ?9?\d{4}[- ]?\d{4})|reuniao|(paradidatic|didatic)os?$|inicio das aulas|a? ?(coordenacao|direcao|secretaria|equipe)\b|prezad|querid|senhor|mamaes|identificar|marcar |livros?( didatic| paradidatic|$))|\bisbn\b|\beditora\b|\bed\. |\bautor(a|es)?\b/;
 /** "Material de uso individual (manter no estojo)" é cabeçalho, mesmo citando um produto. Com dois-pontos no meio, vem item depois. */
-const CABECALHO = /^(lista|materia(l|is)) (de|para|do|da|escolar|individual|coletiv|pessoal)\b(?!.*:.)/;
+const CABECALHO = /^(lista|relacao|materia(l|is)) (de|para|do|da|escolar|individual|coletiv|pessoal)\b(?!.*:.)/;
+/** "GEOGRAFIA" sozinha na linha é o título de uma parte da lista. Como item, ficaria sem preço e travaria a resposta na hora. */
+const MATERIA = '(?:lingua )?(?:portugues(?:a)?|ingles(?:a)?|espanhol(?:a)?|estrangeira)|matematica|artes?(?: visuais)?|ciencias?(?: (?:humanas|naturais|da natureza))?|geografia|historia|(?:educacao|ed\\.?) fisica|musica|filosofia|sociologia|fisica|quimica|biologia|redacao|producao de textos?|literatura|gramatica|(?:ensino )?religios[oa]|religiao|informatica|robotica|uso (?:diario|comum|geral)|diversos|outros|limpeza|brinquedos';
+const SECAO = new RegExp(`^(?:(?:disciplina|componente curricular|aulas?)(?: de)? ?:? ?)?(?:${MATERIA})(?: ?(?:,|/|&|-|e|\\+) ?(?:${MATERIA}))* ?[:.]?$`);
+/** "Matemática: 2 cadernos" são dois cadernos. Em "Canetas: 2 azuis", o nome do produto vem antes e fica. */
+const semTitulo = (l) => { const m = l.match(/^([^\d:]{3,45})\s*(?::|\s[–-])\s*(?=\d{1,2}\s+\p{L}{3})/u); return m && !reconhecer(m[1]) && !/^(livro|kit|jogo)/.test(normal(m[1])) ? l.slice(m[0].length) : l; };
 const NUMEROS = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, doze: 12 };
 /** Tira o que o WhatsApp e a escola põem antes do item: emoji, marcador, asterisco de negrito e "a)". */
 const POR_EXTENSO = { uma: 1, duas: 2, tres: 3, quatro: 4, cinco: 5 };
-const semEnfeite = (l) => l.replace(/(\d)\uFE0F?\u20E3/g, '$1) ').replace(/_{2,}/g, ' .. ').replace(/[*_~]/g, '').replace(/^\s*\d\s*[ºo°ª]?\s*(?:bi|tri|se)mestre\s*[:–-]\s*/i, '').replace(/^[^\p{L}\p{N}(]+/u, '').replace(/^[a-z]\)\s+/i, '').replace(/^meia d[uú]zia (de )?/i, '6 ')
+const semEnfeite = (l) => l.replace(/(\d)\uFE0F?\u20E3/g, '$1) ').replace(/_{2,}/g, ' .. ').replace(/^\s*(?:trazer|comprar|enviar|mandar|providenciar)\s+(?=\d)/i, '').replace(/[*_~]/g, '').replace(/^\s*\d\s*[ºo°ª]?\s*(?:bi|tri|se)mestre\s*[:–-]\s*/i, '').replace(/^[^\p{L}\p{N}(]+/u, '').replace(/^[a-z]\)\s+/i, '').replace(/^meia d[uú]zia (de )?/i, '6 ')
   .replace(/^(?:(\d{1,2}|uma|duas|tr[eê]s|quatro|cinco) )?(d[uú]zia|dezena)s? (?:de )?/i, (_, n, qual) => `${(Number(n) || POR_EXTENSO[normal(n ?? '')] || 1) * (/^d[uú]/i.test(qual) ? 12 : 10)} `).trim();
 const TEM_QUANTIDADE = /^\d{1,3}\s*(?!\d|[.,/ºª°]|(folhas?|fls?|cores|cor|cm|mm|m|g|gr|kg|ml|l|furos|mat[eé]rias?|p[aá]ginas?|divis[oõ]es|pe[cç]as|unidades?|un|tons?)\b)\p{L}/iu;
 /**
@@ -181,10 +186,16 @@ function produtosNoParenteses(linha) {
   if (partes.reduce((s, p) => s + Number(p[1]), 0) !== Number(m[1]) || codigos.includes(null) || new Set(codigos).size < partes.length) return null;
   return partes.map((p, x) => `${p[1]} ${nomes[x]}`);
 }
+/** "Cadernos: 2 brochurão e 1 de desenho" são 2 cadernos brochurão e 1 caderno de desenho. */
+function produtoAntes(linha) {
+  const m = semEnfeite(linha).match(/^(\p{L}{4,})\s*:\s*(\d{1,2}\s+\p{L}.*)$/u); if (!m || !reconhecer(m[1]) || /^(estojo|mochila)/i.test(m[1])) return null;
+  const partes = m[2].split(/\s*,\s*|\s+e\s+/).map((p) => p.match(/^(\d{1,2})\s+(\p{L}.*)$/u)); if (partes.some((p) => !p)) return null;
+  return partes.map((p) => (/^un/i.test(p[2]) ? `${p[1]} ${m[1]}` : `${p[1]} ${m[1]} ${p[2]}`));
+}
 function separarItens(texto) {
-  const contados = canetasPorCor(texto) ?? produtosNoParenteses(texto); if (contados) return contados;
+  const contados = canetasPorCor(texto) ?? produtosNoParenteses(texto) ?? produtoAntes(texto); if (contados) return contados;
   // "Estojo contendo: lápis, borracha": o estojo também é um item.
-  const linha = texto.replace(/^(.*\bestojos?\b[^:,(]*?)\s*(?:contendo|com)\s*:\s*/i, '$1, ');
+  const linha = texto.replace(/^(.*\bestojos?\b[^:,(]*?)\s*(?:contendo|com)?\s*:\s*/i, '$1, ');
   const partes = linha.split(/(?:,(?!\d)|\s\+|\se(?=\s))\s*(?![^(]*\))/);
   if (partes.length < 2) return [linha];
   const itens = []; let fim = 0;
@@ -202,7 +213,7 @@ function separarItens(texto) {
   }
   return itens;
 }
-const TITULO = /^(lista|material|materiais|escola|colegio|ano letivo|turma|serie|observac|obs\b|uso (individual|pessoal)|higiene|papelaria|educacao infantil|ensino|maternal|bercario|infantil|fundamental|jardim( [iv\d]|$)|pre.?(escola|[iv\d])|\d+ ?(o|a)? ano\b)/;
+const TITULO = /^(lista|material|materiais|escola|colegio|ano letivo|turma|serie|observac|obs\b|uso (individual|pessoal)|higiene|papelaria|educacao infantil|ensino|maternal|bercario|infantil|fundamental|jardim( [iv\d]|$)|pre.?(escola|[iv\d])|\d+ ?(o|a)? (ano|serie)\b)/;
 
 const limitar = (n) => Math.min(999, Math.max(1, Math.round(Number(n)) || 1));
 
@@ -343,8 +354,8 @@ function juntarLinhas(linhas) {
 }
 
 export function lerTexto(texto) {
-  return juntarLinhas(String(texto).split(/[\n;]+/)).map(semEnfeite).filter((l) => /[a-zà-ú]{2}/i.test(l))
-    .filter((l) => !RECADO.test(normal(l)) && !CABECALHO.test(normal(l)) && (reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':'))))
+  return juntarLinhas(String(texto).split(/[\n;]+/)).map(semEnfeite).filter((l) => /[a-zà-ú]{2}/i.test(l) && !SECAO.test(normal(l)) && !RECADO.test(normal(l))).map(semTitulo)
+    .filter((l) => !CABECALHO.test(normal(l)) && (reconhecer(l) || !(TITULO.test(normal(l)) || l.endsWith(':'))))
     .flatMap(separarItens).slice(0, 120).map((l) => montarItem(lerLinha(l)));
 }
 
