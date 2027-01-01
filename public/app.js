@@ -55,6 +55,9 @@ for (const c of $$('input[inputmode=decimal]')) {
   const conferir = () => c.setCustomValidity(precoValido(c.value) ? '' : 'Escreva só o número, como 12,90.');
   c.addEventListener('input', conferir); conferir();
 }
+// Nenhum aviso entra enquanto o dedo ou o botão do mouse está apertado.
+let apertado = false; for (const [e, v] of [['pointerdown', true], ['pointerup', false], ['pointercancel', false]]) addEventListener(e, () => { apertado = v; }, true);
+const semToque = (fn, ms) => setTimeout(function quando() { if (apertado) setTimeout(quando, 100); else fn(); }, ms);
 // Vírgula esquecida ou preços trocados: com a resposta na hora, o erro iria direto para a família.
 // Aparece e some durante a digitação, nunca ao sair do campo: se a página mudasse de altura nessa hora, o botão sairia de baixo do dedo e o envio se perderia.
 const duvidaDoPreco = (c, grupo) => {
@@ -66,7 +69,7 @@ const duvidaDoPreco = (c, grupo) => {
 addEventListener('input', (e) => {
   const c = e.target; const grupo = c.matches?.('input[inputmode=decimal]') && c.closest('.precos'); if (!grupo) return;
   let nota = $('.confira-preco', grupo); clearTimeout(grupo.espera); if (nota && !duvidaDoPreco(c, grupo)) nota.textContent = '';
-  grupo.espera = setTimeout(() => {
+  grupo.espera = semToque(() => {
     const texto = duvidaDoPreco(c, grupo); if (!texto && !nota) return;
     if (!nota) { nota = Object.assign(document.createElement('p'), { className: 'confira-preco' }); nota.setAttribute('role', 'status'); grupo.append(nota); }
     nota.textContent = texto;
@@ -100,7 +103,7 @@ for (const c of $$('form[method=post] :is(input, textarea):not([type=hidden], [t
   });
   c.addEventListener('input', () => { if (c.hasAttribute('aria-invalid')) avisar(c); });
   // Espera o toque terminar: se o aviso entrasse antes, o botão sairia de baixo do dedo.
-  c.addEventListener('blur', () => setTimeout(() => { if (c.value && !c.validity.valid) avisar(c); }, 250));
+  c.addEventListener('blur', () => semToque(() => { if (c.value && !c.validity.valid) avisar(c); }, 250));
 }
 /* Família: ir ao WhatsApp e voltar pode recarregar a página. O que ela riscou fica guardado nesta aba. */
 const rascunho = $('[data-rascunho]');

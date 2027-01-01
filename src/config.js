@@ -31,7 +31,7 @@ export function loadConfig(env = process.env) {
     webhookSecret: env.ABACATEPAY_WEBHOOK_SECRET ?? '',
     anthropicKey: env.ANTHROPIC_API_KEY ?? '',
     aiModel: env.AI_MODEL || 'claude-opus-5-6',
-    // O cabeçalho em que a hospedagem escreve o endereço de quem acessa.
-    trustProxy: { 1: 'x-forwarded-for', 'x-real-ip': 'x-real-ip' }[env.TRUST_PROXY] ?? '',
+    // O cabeçalho em que a hospedagem escreve o endereço de quem acessa. Sem ele, todas as famílias pareceriam uma só e dividiriam o mesmo limite.
+    trustProxy: { 1: 'x-forwarded-for', 'x-real-ip': 'x-real-ip' }[env.TRUST_PROXY || (env.RAILWAY_PROJECT_ID ? 'x-real-ip' : '')] ?? '',
   };
 }
